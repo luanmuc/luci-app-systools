@@ -10,7 +10,7 @@ on:
         options:
           - all
           - '24.10.8'
-          - 'snapshots'
+          - '25.12.4'
   push:
     branches:
       - main
@@ -23,7 +23,7 @@ on:
 env:
   FEED_NAME: systools
   PKG_NAME: luci-app-systools
-  PKG_VERSION: '1.0.0'
+  PKG_VERSION: '2.0.0'
 jobs:
   build:
     name: Build ${{ matrix.openwrt_version }}
@@ -36,7 +36,7 @@ jobs:
           - openwrt_version: '24.10.8'
             package_format: 'ipk'
             sdk_target: 'x86/64'
-          - openwrt_version: 'snapshots'
+          - openwrt_version: '25.12.4'
             package_format: 'apk'
             sdk_target: 'x86/64'
     steps:
@@ -50,7 +50,7 @@ jobs:
           path: |
             sdk
             sdk/dl
-          # 只能按版本恢复。原来最后一行是通用的 `sdk-`，snapshots 的 job
+          # 只能按版本恢复。原来最后一行是通用的 `sdk-`，apk 那个 job
           # 会命中 24.10.8 的缓存，结果用 24.10 的 SDK 去出 apk，必然找不到产物。
           key: ${{ runner.os }}-sdk-${{ matrix.openwrt_version }}-${{ hashFiles('**/Makefile') }}
           restore-keys: |
@@ -458,7 +458,7 @@ jobs:
           
           ### 支持的 OpenWrt 版本
           - OpenWrt 24.10.8（ipk 包格式）
-          - OpenWrt snapshots（apk 包格式）
+          - OpenWrt 25.12.4（apk 包格式）
           
           ### 架构支持
           - 纯脚本/Lua 实现，架构无关（all）
@@ -473,7 +473,7 @@ jobs:
           opkg install luci-app-systools_${VERSION}-1_all.ipk
           \`\`\`
           
-          #### OpenWrt snapshots（apk）
+          #### OpenWrt 25.12.4（apk）
           \`\`\`bash
           # 上传 apk 文件到路由器后执行
           apk update
@@ -500,7 +500,7 @@ jobs:
           - HA 网络设置（端口管理、mDNS、UPnP）
           
           ### 其他特性
-          - 多版本兼容（24.10.8 / snapshots）
+          - 多版本兼容（24.10.8 / 25.12.4）
           - Argon 主题深度适配
           - 暗色模式支持
           - 纯脚本/Lua 实现，架构无关
