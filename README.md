@@ -10,8 +10,8 @@ luci-app-systools 是专为 OpenWrt 设计的系统工具箱插件，涵盖网�
 - 🎯 向导式配置，降低使用门槛
 - 🏠 深度集成智能家居管理
 - 🎨 Argon 主题深度适配，支持暗色模式
-- 📦 纯脚本/Lua 实现，架构无关，全平台通用
-- 🔧 多版本兼容（24.12 / 25.12）
+- 📦 LuCI JS 视图 + shell 后端，不再依赖 luci-compat，架构无关
+- 🔧 面向 LuCI 23.05+ / OpenWrt 24.10 25.12（ImmortalWrt 同源）
 
 ## 📋 功能列表（8大功能）
 
@@ -77,51 +77,39 @@ apk add luci-app-systools-1.0.0-r0.apk --allow-untrusted
 
 ```
 luci-app-systools/
-├── Makefile                    # OpenWrt 包定义
-├── README.md                   # 项目说明
-├── CHANGES.md                  # 变更日志
-├── LICENSE                     # 许可证
-├── .gitignore
-├── .github/
-│   └── workflows/
-│       └── build.yml           # GitHub Actions 云编译
-├── luasrc/
-│   ├── controller/
-│   │   └── systools.lua        # 菜单注册和路由
-│   ├── model/cbi/systools/     # CBI 模型（页面）
-│   │   ├── network_wizard.lua
-│   │   ├── ipv6.lua
-│   │   ├── side_route.lua
-│   │   ├── device_manager.lua
-│   │   ├── homeassistant.lua
-│   │   ├── smarthome_images.lua
-│   │   ├── smarthome_storage.lua
-│   │   └── smarthome_network.lua
-│   ├── systools/               # 公共 Lua 模块
-│   └── view/systools/          # 自定义视图
-│       └── about.htm
-├── root/
-│   ├── etc/
-│   │   ├── config/systools     # 默认配置
-│   │   └── uci-defaults/       # 开机初始化脚本
-│   └── usr/
-│       └── libexec/systools/   # 后端 Shell 脚本
-│           ├── systools-common.sh
-│           ├── network_wizard.sh
-│           ├── ipv6.sh
-│           ├── side_route.sh
-│           ├── device_manager.sh
-│           ├── homeassistant.sh
-│           ├── smarthome_images.sh
-│           ├── smarthome_storage.sh
-│           └── smarthome_network.sh
-├── po/                         # 翻译文件
-│   ├── en/systools.po
-│   └── zh-cn/systools.po
-└── htdocs/
-    └── luci-static/resources/systools/
-        └── systools.css        # 自定义样式（Argon 适配）
+├── Makefile                     # luci.mk 构建，LUCI_DEPENDS 只留 luci-base
+├── htdocs/luci-static/resources/view/systools/
+│   ├── network_wizard.js        # 12 个页面，每个对应 menu.d 里一条
+│   ├── ipv6.js
+│   ├── side_route.js
+│   ├── device_manager.js
+│   ├── lan_ip.js
+│   ├── port_manager.js
+│   ├── homeassistant.js
+│   ├── smarthome_images.js
+│   ├── smarthome_storage.js
+│   ├── smarthome_network.js
+│   ├── config.js
+│   └── about.js
+├── root/usr/share/luci/menu.d/luci-app-systools.json    # 菜单
+├── root/usr/share/rpcd/acl.d/luci-app-systools.json     # 权限（决定 JS 能 exec 哪些脚本）
+├── root/usr/libexec/systools/                          # 后端，纯 shell，可直接命令行跑
+│   ├── systools-common.sh        # 日志/锁/校验/set_json_field
+│   ├── network_wizard.sh
+│   ├── ipv6.sh
+│   ├── side_route.sh
+│   ├── device_manager.sh
+│   ├── lan_ip.sh
+│   ├── port_manager.sh
+│   ├── homeassistant.sh
+│   ├── smarthome_images.sh
+│   ├── smarthome_storage.sh
+│   ├── smarthome_network.sh
+│   └── config.sh                 # 配置导出/导入（避免把 /bin/sh 的 exec 权限开给插件）
+├── root/etc/config/systools
+└── po/{en,zh_Hans}/
 ```
+
 
 ### 云编译
 

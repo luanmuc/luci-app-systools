@@ -307,7 +307,7 @@ jobs:
             fi
             
             # 检查 Lua 文件
-            if tar -tzf /tmp/ipk-check/data.tar.gz | grep -q "systools.lua"; then
+            if tar -tzf /tmp/ipk-check/data.tar.gz | grep -q "systools/.*\.js"; then
               echo "✓ Lua 控制器文件存在"
             else
               echo "✗ Lua 控制器文件不存在"
@@ -346,7 +346,7 @@ jobs:
               fi
               
               # 检查 Lua 文件
-              if grep -q "systools.lua" /tmp/apk-list.txt; then
+              if grep -q "systools/.*\.js" /tmp/apk-list.txt; then
                 echo "✓ Lua 控制器文件存在"
               else
                 echo "✗ Lua 控制器文件不存在"
