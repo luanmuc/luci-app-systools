@@ -12,10 +12,11 @@ return view.extend({
 	render: function (st) {
 		var on = st.mode === 'side_route';
 
-		function act(args, okText) {
+		/* enable/disable 会重启网络，刷新给足 6 秒，免得刷新时接口还没起来 */
+		function act(args, okText, delay) {
 			return kit.exec(SH, args).then(function () {
 				kit.notify('ok', okText);
-				kit.reload(1200);
+				kit.reload(delay || 1200);
 			});
 		}
 
@@ -46,11 +47,11 @@ return view.extend({
 					kit.btn({
 						label: '启用旁路由', tone: 'apply', busyText: '切换中…',
 						confirm: '会关闭本机 DHCP 和 WAN NAT，需要重新连主路由的网段。继续？',
-						run: function () { return act([ 'enable' ], '已切换为旁路由'); }
+						run: function () { return act([ 'enable' ], '已切换为旁路由', 6000); }
 					}),
 					kit.btn({
 						label: '恢复普通路由', tone: 'action', busyText: '切换中…',
-						run: function () { return act([ 'disable' ], '已恢复普通路由'); }
+						run: function () { return act([ 'disable' ], '已恢复普通路由', 6000); }
 					}),
 					kit.btn({
 						label: '重新探测网络', tone: 'reset', busyText: '探测中…',
