@@ -29,4 +29,6 @@ LUCI_DEPENDS:=+luci-base +jq +curl
 
 include $(TOPDIR)/feeds/luci/luci.mk
 
-# call BuildPackage - OpenWrt buildroot signature
+# 末尾这句显式调用不能省：扫描包时只有它会写进 tmp/.packagedeps 的完整元数据
+# （包名 + 构建依赖）。少了它虽然多数情况也能按目录名凑合，但依赖是空的。
+$(eval $(call BuildPackage,luci-app-systools))
