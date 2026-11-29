@@ -37,15 +37,16 @@ return view.extend({
 	},
 
 	render: function (st) {
-		var self = this;
 		var all = (st.all_ports || '').split(/\s+/).filter(Boolean);
 		var lan = (st.lan_ports || '').split(/\s+/).filter(Boolean);
 		var pending = st.pending_rollback === 'yes';
 
-		function act(args, okText) {
+		/* apply/default 会重启网络，刷新太早只会看到「无法访问」，
+		 * 所以这两个动作给 8 秒，其余动作 1.2 秒。 */
+		function act(args, okText, delay) {
 			return kit.exec(SH, args).then(function () {
 				kit.notify('ok', okText);
-				kit.reload(1200);
+				kit.reload(delay || 1200);
 			});
 		}
 
@@ -124,7 +125,7 @@ return view.extend({
 					});
 					if (!picked.length) throw new Error('至少选一个 LAN 口');
 					if (picked.indexOf(wan) >= 0) throw new Error('WAN 口不能再当 LAN 用');
-					return act([ 'apply', picked.join(' '), wan ], '已下发，请用新地址回来确认');
+					return act([ 'apply', picked.join(' '), wan ], '已下发，网络重启完会自动刷新', 8000);
 				}
 			}),
 			' ',
@@ -132,7 +133,7 @@ return view.extend({
 				label: '恢复默认分配', tone: 'reset',
 				confirm: '恢复出厂端口分配？',
 				busyText: '恢复中…',
-				run: function () { return act([ 'default' ], '已恢复默认分配'); }
+				run: function () { return act([ 'default' ], '已恢复默认分配', 8000); }
 			})
 		]));
 

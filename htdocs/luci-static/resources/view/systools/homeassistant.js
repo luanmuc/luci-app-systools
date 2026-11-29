@@ -34,7 +34,7 @@ return view.extend({
 			kit.note('先去「镜像」页拉 homeassistant/home-assistant:stable，再回来启动。', 'muted')
 		]);
 
-		var actions = kit.card({ title: '操作' }, found ? [
+		var actions = found ? kit.card({ title: '操作' }, [
 			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
 				kit.btn({
 					label: '启动', tone: 'apply', busyText: '启动中…',
@@ -59,7 +59,7 @@ return view.extend({
 					run: function () { return kit.exec(SH, [ 'logs', '200' ]); }
 				})
 			])
-		] : []);
+		]) : E('div', {});
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, [ 'Home Assistant' ]),

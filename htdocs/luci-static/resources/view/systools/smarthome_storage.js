@@ -25,13 +25,13 @@ return view.extend({
 
 		var target = kit.textInput({ placeholder: '/mnt/sda1/docker' });
 
-		var mountRows = mounts.map(function (line, i) {
-			return E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, [
-					i === 0 ? E('code', {}, [ line ]) : E('code', { 'style': 'font-size:12px' }, [ line ])
-				])
-			]);
-		});
+		/* df -hT 的输出列宽跟着内容走，硬塞进表格会错位，直接原样显示 */
+		var mountBlock = mounts.length
+			? E('pre', {
+				'style': 'margin:0;overflow:auto;font-size:12px;white-space:pre;background:rgba(0,0,0,.04);' +
+				         'padding:10px;border-radius:6px'
+			}, [ mounts.join('\n') ])
+			: kit.empty('没有检测到外接存储，插上 U 盘后在「系统-挂载点」里挂载');
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, [ '存储' ]),
@@ -65,10 +65,7 @@ return view.extend({
 				})
 			]),
 
-			kit.card({ title: '已挂载的存储' }, [
-				mountRows.length ? E('table', { 'class': 'table', 'style': 'margin:0' }, mountRows)
-				                 : kit.empty('没有检测到外接存储，插上 U 盘后在「系统-挂载点」里挂载')
-			])
+			kit.card({ title: '已挂载的存储' }, [ mountBlock ])
 		]);
 	},
 
