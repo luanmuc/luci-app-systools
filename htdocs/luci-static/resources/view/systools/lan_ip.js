@@ -1,101 +1,61 @@
 'use strict';
 'require view';
-'require form';
-'require fs';
-'require ui';
-'require uci';
+'require systools.kit as kit';
 
-var callStatus = function () {
-	return fs.exec('/usr/libexec/systools/lan_ip.sh', [ 'status' ]).then(function (res) {
-		var out = {};
-		(res.stdout || '').split(/\r?\n/).forEach(function (line) {
-			var i = line.indexOf('=');
-			if (i > 0) out[line.slice(0, i)] = line.slice(i + 1);
-		});
-		return out;
-	});
-};
+var SH = '/usr/libexec/systools/lan_ip.sh';
 
 return view.extend({
 	load: function () {
-		return Promise.all([ uci.load('network'), callStatus() ]);
+		return kit.run(SH, [ 'status' ]).then(function (r) { return kit.parseKV(r.out); });
 	},
 
-	render: function (data) {
-		var status = data[1] || {};
-		var m, s, o;
+	render: function (st) {
+		var ip = kit.textInput({ placeholder: '192.168.1.1', value: st.ipaddr && st.ipaddr !== 'N/A' ? '' : '' });
+		var mask = kit.textInput({ placeholder: '255.255.255.0' });
 
-		m = new form.Map('systools', _('LAN IP 设置'),
-			_('修改路由器自身的 LAN 地址。改完会立即生效，当前页面会断开，需要用新地址重新打开。'));
+		var cur = st.ipaddr && st.ipaddr !== 'N/A' ? st.ipaddr : '未知';
 
-		s = m.section(form.NamedSection, 'lan_ip', 'lan_ip', _('当前状态'));
-		s.anonymous = true;
+		return E('div', { 'class': 'cbi-map' }, [
+			E('h2', {}, [ 'LAN 地址' ]),
 
-		o = s.option(form.DummyValue, '_cur_ip', _('当前 LAN IP'));
-		o.cfgvalue = function () { return status.ipaddr || '—'; };
+			kit.card({ title: '当前' }, [
+				kit.kv([
+					[ 'LAN IP', E('code', {}, [ cur ]) ],
+					[ '子网掩码', st.netmask && st.netmask !== 'N/A' ? st.netmask : '默认 255.255.255.0' ],
+					[ '登录地址', E('a', { 'href': 'http://' + (st.ipaddr || '') }, [ 'http://' + cur ]) ]
+				])
+			]),
 
-		o = s.option(form.DummyValue, '_cur_mask', _('子网掩码'));
-		o.cfgvalue = function () { return status.netmask || status.mask || '—'; };
+			kit.card({
+				title: '修改',
+				desc: '改完当前页面会立刻断开，要用新地址重新打开。DHCP 池会自动跟着调整。'
+			}, [
+				kit.field('新地址', ip, '不能和 WAN 侧网段冲突'),
+				kit.field('子网掩码', mask, '留空按 255.255.255.0'),
+				kit.btn({
+					label: '应用并重启网络',
+					tone: 'apply',
+					busyText: '应用并重启中…',
+					run: function () {
+						var v = ip.value.trim(), mk = mask.value.trim();
+						if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) throw new Error('地址格式不对');
+						if (mk && !/^(\d{1,3}\.){3}\d{1,3}$/.test(mk)) throw new Error('掩码格式不对');
 
+						var args = [ 'apply', v ];
+						if (mk) args.push(mk);
 
-		s = m.section(form.NamedSection, 'global', 'lan_ip_apply', _('修改'));
-		s.anonymous = true;
+						return kit.exec(SH, args).then(function () {
+							kit.notify('warn', '已改为 ' + v + '，3 秒后请用新地址重新登录');
+						});
+					}
+				})
+			]),
 
-		o = s.option(form.Value, '_new_ip', _('新的 LAN IP'));
-		o.write = function () {};
-		o.remove = function () {};
-		o.datatype = 'ip4addr';
-		o.placeholder = '192.168.1.1';
-		o.rmempty = false;
-
-		o = s.option(form.Value, '_new_mask', _('子网掩码'));
-		o.write = function () {};
-		o.remove = function () {};
-		o.datatype = 'ip4addr';
-		o.placeholder = '255.255.255.0';
-		o.rmempty = true;
-
-		o = s.option(form.Button, '_apply', _('应用'));
-		o.inputstyle = 'apply';
-		o.inputtitle = _('应用并重启网络');
-		o.onclick = function () {
-			var ipEl = document.querySelector('[name="cbid.systools.global._new_ip"]');
-			var maskEl = document.querySelector('[name="cbid.systools.global._new_mask"]');
-			var ip = ipEl ? ipEl.value.trim() : '';
-			var mask = maskEl ? maskEl.value.trim() : '';
-
-			if (!ip) {
-				ui.addNotification(null, E('p', {}, [ _('请填写新的 LAN IP') ]), 'warning');
-				return;
-			}
-
-			if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
-				ui.addNotification(null, E('p', {}, [ _('IP 格式不正确') ]), 'danger');
-				return;
-			}
-			if (mask && !/^(\d{1,3}\.){3}\d{1,3}$/.test(mask)) {
-				ui.addNotification(null, E('p', {}, [ _('子网掩码格式不正确') ]), 'danger');
-				return;
-			}
-
-			if (!confirm(_('改完当前连接会断开，需要用新地址重新登录。确定继续？')))
-				return;
-
-			var args = [ 'apply', ip ];
-			if (mask) args.push(mask);
-
-			return fs.exec('/usr/libexec/systools/lan_ip.sh', args).then(function (res) {
-				if (res.code !== 0)
-					throw new Error((res.stderr || '').trim() || _('应用失败'));
-				ui.addNotification(null, E('p', {}, [
-					_('已改为 '), E('code', {}, [ ip ]), _('，正在重启网络…')
-				]), 'info');
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
-			});
-		};
-
-		return m.render();
+			kit.card({ title: '提示' }, [
+				kit.note('新地址和你现在用的网段不同时，电脑的 DHCP 租约不会立刻更新，' +
+				         '可能需要手动设一次同网段地址再连。', 'muted')
+			])
+		]);
 	},
 
 	handleSaveApply: null,

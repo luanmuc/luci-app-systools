@@ -1,106 +1,121 @@
 'use strict';
 'require view';
-'require fs';
+'require systools.kit as kit';
 'require ui';
 
-/* device_manager.sh list 每行输出：ip|mac|display_name|iface|static
- * 静态绑定那个字段是「是 / 否」。 */
+var SH = '/usr/libexec/systools/device_manager.sh';
+
 function callList() {
-	return fs.exec('/usr/libexec/systools/device_manager.sh', [ 'list' ]).then(function (res) {
-		return (res.stdout || '').split(/\r?\n/).filter(function (l) {
-			return l.indexOf('|') > 0;
-		}).map(function (line) {
-			var p = line.split('|');
-			return {
-				ip: p[0] || '',
-				mac: p[1] || '',
-				name: p[2] || '',
-				iface: p[3] || '',
-				static: p[4] === '是'
-			};
-		});
+	return kit.run(SH, [ 'list' ]).then(function (r) {
+		return (r.out || '').split(/\r?\n/).filter(function (l) { return l.indexOf('|') > 0; })
+			.map(function (line) {
+				var p = line.split('|');
+				return {
+					ip: p[0] || '',
+					mac: p[1] || '',
+					name: p[2] || '',
+					iface: p[3] || '',
+					static: p[4] === '是'
+				};
+			});
 	});
 }
 
 return view.extend({
-	load: function () {
-		return callList();
-	},
+	load: function () { return callList(); },
 
 	render: function (devices) {
 		var self = this;
 
+		function rename(dev) {
+			var input = kit.textInput({ value: dev.name, placeholder: '留空则清除备注' });
+
+			ui.showModal('修改备注名', [
+				E('p', { 'style': 'margin:0 0 10px;font-size:13px' }, [
+					'MAC ', E('code', {}, [ dev.mac ])
+				]),
+				input,
+				E('div', { 'class': 'right', 'style': 'margin-top:16px' }, [
+					E('button', { 'class': 'btn', 'click': ui.hideModal }, [ '取消' ]),
+					' ',
+					kit.btn({
+						label: '保存', tone: 'apply', busyText: '保存中…',
+						run: function () {
+							return kit.exec(SH, [ 'set-nickname', dev.mac, input.value.trim() ])
+								.then(function () { return kit.exec(SH, [ 'apply' ]); })
+								.then(function () {
+									ui.hideModal();
+									kit.notify('ok', '备注已保存');
+									kit.reload();
+								});
+						}
+					})
+				])
+			]);
+		}
+
+		function toggleStatic(dev) {
+			var enable = dev.static ? '0' : '1';
+			return kit.exec(SH, [ 'set-static', dev.mac, dev.ip, enable ])
+				.then(function () { return kit.exec(SH, [ 'apply' ]); })
+				.then(function () {
+					kit.notify('ok', dev.static ? '已取消绑定' : ('已绑定 ' + dev.ip));
+					kit.reload();
+				});
+		}
+
 		var rows = devices.map(function (d) {
 			return E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, [ d.ip ]),
-				E('td', { 'class': 'td' }, [ E('code', {}, [ d.mac ]) ]),
+				E('td', { 'class': 'td' }, [ E('code', {}, [ d.ip ]) ]),
+				E('td', { 'class': 'td', 'style': 'font-size:12px;opacity:.75' }, [ d.mac ]),
 				E('td', { 'class': 'td' }, [
-					E('span', {}, [ d.name ]),
+					d.name ? E('strong', {}, [ d.name ]) : E('span', { 'style': 'opacity:.45' }, [ '未命名' ]),
 					' ',
 					E('button', {
-						'class': 'cbi-button cbi-button-edit',
-						'click': ui.createHandlerFn(self, function () {
-							var v = prompt(_('设备备注名（留空则清除）'), d.name);
-							if (v === null) return;
-							return fs.exec('/usr/libexec/systools/device_manager.sh',
-								[ 'set-nickname', d.mac, v.trim() ]).then(function () {
-								return fs.exec('/usr/libexec/systools/device_manager.sh', [ 'apply' ]);
-							}).then(function () {
-								location.reload();
-							});
-						})
-					}, [ _('改名') ])
+						'class': 'cbi-button cbi-button-action',
+						'style': 'padding:1px 8px;font-size:12px',
+						'click': function (ev) { ev.preventDefault(); rename(d); }
+					}, [ '改名' ])
 				]),
-				E('td', { 'class': 'td' }, [ d.iface ]),
+				E('td', { 'class': 'td', 'style': 'font-size:12px' }, [ d.iface || '—' ]),
 				E('td', { 'class': 'td' }, [
-					d.static ? E('span', { 'style': 'color:#2e7d32' }, [ _('已绑定') ])
-					         : E('span', { 'class': 'ifacebadge' }, [ _('动态') ])
+					kit.badge(d.static ? '已绑定' : '动态', d.static ? 'ok' : 'muted')
 				]),
 				E('td', { 'class': 'td' }, [
-					E('button', {
-						'class': 'cbi-button ' + (d.static ? 'cbi-button-reset' : 'cbi-button-apply'),
-						'click': ui.createHandlerFn(self, function () {
-							if (d.static) {
-								return fs.exec('/usr/libexec/systools/device_manager.sh',
-									[ 'set-static', d.mac, d.ip, '0' ]).then(function () {
-									return fs.exec('/usr/libexec/systools/device_manager.sh', [ 'apply' ]);
-								}).then(function () { location.reload(); });
-							}
-							return fs.exec('/usr/libexec/systools/device_manager.sh',
-								[ 'set-static', d.mac, d.ip, '1' ]).then(function () {
-								return fs.exec('/usr/libexec/systools/device_manager.sh', [ 'apply' ]);
-							}).then(function () { location.reload(); });
-						})
-					}, [ d.static ? _('取消绑定') : _('绑定此 IP') ])
+					kit.btn({
+						label: d.static ? '取消绑定' : '绑定此 IP',
+						tone: d.static ? 'reset' : 'apply',
+						confirm: d.static ? null : ('把 ' + d.ip + ' 固定分配给这台设备？'),
+						busyText: '处理中…',
+						run: function () { return toggleStatic(d); }
+					})
 				])
 			]);
 		});
 
 		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, [ _('设备管理') ]),
-			E('div', { 'class': 'cbi-map-descr' }, [
-				_('列表来自 ARP 邻居表和 DHCP 租约。绑定静态 IP 会写入 dhcp 的 host 条目，设备下次续租时生效。')
-			]),
-			E('div', { 'class': 'cbi-section' }, [
-				E('table', { 'class': 'table cbi-section-table' }, [
+			E('h2', {}, [ '设备' ]),
+
+			kit.card({
+				title: '在线设备',
+				desc: '来自 ARP 邻居表和 DHCP 租约。绑定静态 IP 会写一条 dhcp host，设备下次续租生效。',
+				actions: [
+					kit.btn({
+						label: '刷新', tone: 'action', busyText: '刷新中…',
+						run: function () { return callList().then(function () { kit.reload(); }); }
+					})
+				]
+			}, [
+				rows.length ? E('table', { 'class': 'table', 'style': 'margin:0' }, [
 					E('tr', { 'class': 'tr table-titles' }, [
-						E('th', { 'class': 'th' }, [ _('IP') ]),
-						E('th', { 'class': 'th' }, [ _('MAC') ]),
-						E('th', { 'class': 'th' }, [ _('名称') ]),
-						E('th', { 'class': 'th' }, [ _('接口') ]),
-						E('th', { 'class': 'th' }, [ _('绑定') ]),
-						E('th', { 'class': 'th' }, [ _('操作') ])
-					]),
-					rows.length ? rows : E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td', 'colspan': 6 }, [ _('暂无在线设备') ])
+						E('th', { 'class': 'th' }, [ 'IP' ]),
+						E('th', { 'class': 'th' }, [ 'MAC' ]),
+						E('th', { 'class': 'th' }, [ '名称' ]),
+						E('th', { 'class': 'th' }, [ '接口' ]),
+						E('th', { 'class': 'th' }, [ '绑定' ]),
+						E('th', { 'class': 'th' }, [ '操作' ])
 					])
-				])
-			]),
-			E('div', { 'class': 'cbi-page-actions' }, [
-				E('button', {
-					'class': 'cbi-button cbi-button-action',
-					'click': ui.createHandlerFn(self, function () { location.reload(); })
-				}, [ _('刷新') ])
+				].concat(rows)) : kit.empty('当前没有在线设备')
 			])
 		]);
 	},

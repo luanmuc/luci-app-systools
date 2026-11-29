@@ -1,173 +1,127 @@
 'use strict';
 'require view';
-'require fs';
-'require ui';
+'require systools.kit as kit';
 
-function exec(args) {
-	return fs.exec('/usr/libexec/systools/smarthome_images.sh', args).then(function (res) {
-		if (res.code !== 0)
-			throw new Error((res.stderr || '').trim() || _('命令执行失败'));
-		return (res.stdout || '').trim();
-	});
-}
+var SH = '/usr/libexec/systools/smarthome_images.sh';
 
-function listImages() {
-	return exec([ 'list' ]).then(function (out) {
-		return out.split(/\r?\n/).filter(function (l) { return l.indexOf('|') > 0; })
-			.map(function (l) {
-				var p = l.split('|');
-				return { repo: p[0], tag: p[1], id: p[2], size: p[3], created: p[4] };
-			});
-	});
-}
+var PRESET = [
+	[ '', '— 直接选一个常用的 —' ],
+	[ 'homeassistant/home-assistant:stable', 'Home Assistant (stable)' ],
+	[ 'eclipse-mosquitto:latest', 'Mosquitto MQTT' ],
+	[ 'koenkk/zigbee2mqtt:latest', 'Zigbee2MQTT' ],
+	[ 'nodered/node-red:latest', 'Node-RED' ],
+	[ 'esphome/esphome:latest', 'ESPHome' ]
+];
 
-function loadStats() {
-	return exec([ 'stats' ]).then(function (out) {
-		var o = {};
-		out.split(/\r?\n/).forEach(function (l) {
-			var i = l.indexOf('=');
-			if (i > 0) o[l.slice(0, i)] = l.slice(i + 1);
-		});
-		return o;
-	});
-}
+var MIRROR = [
+	[ 'aliyun', '阿里云（国内推荐）' ],
+	[ 'netease', '网易' ],
+	[ 'ustc', '中科大' ],
+	[ 'official', '官方源（可能连不上）' ],
+	[ 'custom', '自定义' ]
+];
 
 return view.extend({
 	load: function () {
-		return Promise.all([ listImages(), loadStats() ]);
+		return Promise.all([
+			kit.run(SH, [ 'list' ]),
+			kit.run(SH, [ 'stats' ])
+		]).then(function (r) {
+			var images = (r[0].out || '').split(/\r?\n/).filter(function (l) { return l.indexOf('|') > 0; })
+				.map(function (l) {
+					var p = l.split('|');
+					return { repo: p[0], tag: p[1], id: p[2], size: p[3], created: p[4] };
+				});
+			return { images: images, stats: kit.parseKV(r[1].out) };
+		});
 	},
 
 	render: function (data) {
-		var self = this;
-		var images = data[0] || [];
-		var stats = data[1] || {};
+		var images = data.images || [];
+		var stats = data.stats || {};
 
-		function reload(delay) {
-			setTimeout(function () { location.reload(); }, delay || 1200);
-		}
+		var preset = kit.selectInput({}, PRESET);
+		var custom = kit.textInput({ placeholder: '或自己填，例如 koenkk/zigbee2mqtt:latest' });
+		var mirror = kit.selectInput({ value: 'aliyun' }, MIRROR);
+		var customMirror = kit.textInput({ placeholder: 'https://你的加速地址' });
 
-		function act(args, okMsg) {
-			return exec(args).then(function () {
-				ui.addNotification(null, E('p', {}, [ okMsg ]), 'info');
-				reload();
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
-			});
-		}
-
-		/* ---------- 拉取 ---------- */
-		var quick = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': '' }, [ _('— 选择常用镜像 —') ]),
-			E('option', { 'value': 'homeassistant/home-assistant:stable' }, [ 'Home Assistant (stable)' ]),
-			E('option', { 'value': 'eclipse-mosquitto:latest' }, [ 'Mosquitto MQTT' ]),
-			E('option', { 'value': 'koenkk/zigbee2mqtt:latest' }, [ 'Zigbee2MQTT' ]),
-			E('option', { 'value': 'nodered/node-red:latest' }, [ 'Node-RED' ]),
-			E('option', { 'value': 'esphome/esphome:latest' }, [ 'ESPHome' ])
-		]);
-
-		var custom = E('input', { 'class': 'cbi-input-text', 'placeholder': 'homeassistant/home-assistant:stable' });
-
-		var mirror = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { 'value': 'aliyun' }, [ _('阿里云加速') ]),
-			E('option', { 'value': 'official' }, [ _('官方源（可能被墙）') ]),
-			E('option', { 'value': 'netease' }, [ _('网易') ]),
-			E('option', { 'value': 'ustc' }, [ _('中科大') ]),
-			E('option', { 'value': 'custom' }, [ _('自定义') ])
-		]);
-
-		var customMirror = E('input', { 'class': 'cbi-input-text', 'placeholder': 'https://your-mirror.example.com' });
-
-		/* ---------- 列表 ---------- */
 		var rows = images.map(function (img) {
 			return E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td' }, [ E('strong', {}, [ img.repo ]) ]),
-				E('td', { 'class': 'td' }, [ img.tag ]),
-				E('td', { 'class': 'td' }, [ E('code', {}, [ (img.id || '').slice(0, 12) ]) ]),
+				E('td', { 'class': 'td' }, [ kit.badge(img.tag, 'muted') ]),
+				E('td', { 'class': 'td', 'style': 'font-size:12px;opacity:.7' }, [ (img.id || '').slice(0, 12) ]),
 				E('td', { 'class': 'td' }, [ img.size ]),
-				E('td', { 'class': 'td' }, [ img.created ]),
+				E('td', { 'class': 'td', 'style': 'font-size:12px' }, [ img.created ]),
 				E('td', { 'class': 'td' }, [
-					E('button', {
-						'class': 'cbi-button cbi-button-reset',
-						'click': ui.createHandlerFn(self, function () {
-							if (!confirm(_('删除镜像 ') + img.repo + ':' + img.tag + ' ?')) return;
-							return act([ 'remove', img.id ], _('已开始删除'));
-						})
-					}, [ _('删除') ])
+					kit.btn({
+						label: '删除', tone: 'reset',
+						confirm: '删除 ' + img.repo + ':' + img.tag + ' ？',
+						busyText: '删除中…',
+						run: function () {
+							return kit.exec(SH, [ 'remove', img.id ]).then(function () {
+								kit.notify('ok', '已删除');
+								kit.reload(1500);
+							});
+						}
+					})
 				])
 			]);
 		});
 
 		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, [ _('Docker 镜像管理') ]),
+			E('h2', {}, [ '镜像' ]),
 
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('概览') ]),
-				E('p', {}, [
-					_('镜像数：'), E('strong', {}, [ stats.total_count || '0' ]),
-					'　', _('总大小：'), E('strong', {}, [ stats.total_size || '—' ])
+			kit.card({ title: '概览' }, [
+				kit.kv([
+					[ '镜像数量', stats.total_count || '0' ],
+					[ '占用空间', stats.total_size || '—' ]
 				])
 			]),
 
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('拉取镜像') ]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, [ _('常用') ]),
-					E('div', { 'class': 'cbi-value-field' }, [ quick ])
-				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, [ _('或自定义') ]),
-					E('div', { 'class': 'cbi-value-field' }, [ custom ])
-				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, [ _('加速源') ]),
-					E('div', { 'class': 'cbi-value-field' }, [ mirror, ' ', customMirror ])
-				]),
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'class': 'cbi-button cbi-button-apply',
-						'click': ui.createHandlerFn(self, function () {
-							var name = custom.value.trim() || quick.value;
-							if (!name) {
-								ui.addNotification(null, E('p', {}, [ _('请选择或填写镜像名') ]), 'warning');
-								return;
-							}
-							return exec([ 'pull', name, mirror.value, customMirror.value.trim() ])
+			kit.card({
+				title: '拉取镜像',
+				desc: '国内直连 Docker Hub 基本会超时，默认走阿里云加速。大镜像要几分钟，拉完刷新本页看结果。'
+			}, [
+				kit.field('常用', preset),
+				kit.field('自定义', custom),
+				kit.field('加速源', mirror),
+				kit.field('自定义地址', customMirror, '加速源选「自定义」时才用'),
+				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' }, [
+					kit.btn({
+						label: '开始拉取', tone: 'apply', busyText: '已下发，后台拉取中…',
+						run: function () {
+							var name = custom.value.trim() || preset.value;
+							if (!name) throw new Error('先选一个镜像，或者自己填');
+							return kit.exec(SH, [ 'pull', name, mirror.value, customMirror.value.trim() ])
 								.then(function () {
-									ui.addNotification(null, E('p', {}, [
-										_('已开始拉取 '), E('code', {}, [ name ]),
-										_('，大镜像需要几分钟，稍后刷新查看。')
-									]), 'info');
-								}).catch(function (e) {
-									ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
+									kit.notify('info', '已开始拉取 ' + name + '，几分钟后刷新本页');
 								});
-						})
-					}, [ _('开始拉取') ]),
-					' ',
-					E('button', {
-						'class': 'cbi-button cbi-button-reset',
-						'click': ui.createHandlerFn(self, function () {
-							if (!confirm(_('清理所有未被容器使用的镜像？'))) return;
-							return act([ 'prune' ], _('清理已开始'));
-						})
-					}, [ _('清理悬空镜像') ])
+						}
+					}),
+					kit.btn({
+						label: '清理无用镜像', tone: 'reset',
+						confirm: '清理所有没有被容器使用的镜像？',
+						busyText: '清理中…',
+						run: function () {
+							return kit.exec(SH, [ 'prune' ]).then(function (out) {
+								kit.showText('清理结果', out);
+							});
+						}
+					})
 				])
 			]),
 
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, [ _('已下载镜像') ]),
-				E('table', { 'class': 'table cbi-section-table' }, [
+			kit.card({ title: '本机镜像' }, [
+				rows.length ? E('table', { 'class': 'table', 'style': 'margin:0' }, [
 					E('tr', { 'class': 'tr table-titles' }, [
-						E('th', { 'class': 'th' }, [ _('仓库') ]),
-						E('th', { 'class': 'th' }, [ _('标签') ]),
-						E('th', { 'class': 'th' }, [ _('ID') ]),
-						E('th', { 'class': 'th' }, [ _('大小') ]),
-						E('th', { 'class': 'th' }, [ _('创建') ]),
-						E('th', { 'class': 'th' }, [ _('操作') ])
-					]),
-					rows.length ? rows : E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td', 'colspan': 6 }, [ _('暂无镜像') ])
+						E('th', { 'class': 'th' }, [ '仓库' ]),
+						E('th', { 'class': 'th' }, [ '标签' ]),
+						E('th', { 'class': 'th' }, [ 'ID' ]),
+						E('th', { 'class': 'th' }, [ '大小' ]),
+						E('th', { 'class': 'th' }, [ '创建' ]),
+						E('th', { 'class': 'th' }, [ '操作' ])
 					])
-				])
+				].concat(rows)) : kit.empty('还没有镜像')
 			])
 		]);
 	},

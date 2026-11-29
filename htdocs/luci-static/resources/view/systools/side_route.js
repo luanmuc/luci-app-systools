@@ -1,99 +1,65 @@
 'use strict';
 'require view';
-'require form';
-'require fs';
-'require ui';
+'require systools.kit as kit';
 
-function callStatus() {
-	return fs.exec('/usr/libexec/systools/side_route.sh', [ 'status' ]).then(function (res) {
-		var o = {};
-		(res.stdout || '').split(/\r?\n/).forEach(function (l) {
-			var i = l.indexOf('=');
-			if (i > 0) o[l.slice(0, i)] = l.slice(i + 1);
-		});
-		return o;
-	});
-}
+var SH = '/usr/libexec/systools/side_route.sh';
 
 return view.extend({
-	load: function () { return callStatus(); },
+	load: function () {
+		return kit.run(SH, [ 'status' ]).then(function (r) { return kit.parseKV(r.out); });
+	},
 
 	render: function (st) {
-		var m, s, o;
-		var isSide = (st.mode === 'side_route');
+		var on = st.mode === 'side_route';
 
-		m = new form.Map('systools', _('旁路由模式'),
-			_('旁路由模式下本机不再拨号，只作为网关给内网设备提供转发和附加服务。' +
-			  '切换前会自动备份网络配置，出问题可以一键回滚。'));
-
-		s = m.section(form.NamedSection, 'side_route', 'side_route', _('当前状态'));
-		s.anonymous = true;
-
-		o = s.option(form.DummyValue, '_mode', _('模式'));
-		o.cfgvalue = function () {
-			return isSide ? E('span', { 'style': 'color:#1565c0' }, [ _('旁路由') ]) : _('普通路由（NAT）');
-		};
-
-		o = s.option(form.DummyValue, '_lan', _('LAN IP'));
-		o.cfgvalue = function () { return st.lan_ip || '—'; };
-
-		o = s.option(form.DummyValue, '_gw', _('默认网关'));
-		o.cfgvalue = function () { return st.gateway || '—'; };
-
-		o = s.option(form.DummyValue, '_dhcp', _('LAN DHCP'));
-		o.cfgvalue = function () { return st.dhcp_enabled === 'yes' ? _('开启') : _('关闭'); };
-
-		o = s.option(form.DummyValue, '_masq', _('WAN 区域 NAT'));
-		o.cfgvalue = function () { return st.masq_status === 'enabled' ? _('开启') : _('关闭'); };
-
-		o = s.option(form.DummyValue, '_fwd', _('IPv4 转发'));
-		o.cfgvalue = function () { return st.ip_forward === 'enabled' ? _('开启') : _('关闭'); };
-
-		s = m.section(form.NamedSection, 'global', 'side_route_act', _('切换'));
-		s.anonymous = true;
-
-		o = s.option(form.Button, '_enable', _('启用旁路由'));
-		o.inputstyle = 'apply';
-		o.inputtitle = _('启用');
-		o.onclick = function () {
-			if (!confirm(_('启用后本机将关闭 WAN NAT 和 DHCP，只保留转发。确定？'))) return;
-			return fs.exec('/usr/libexec/systools/side_route.sh', [ 'enable' ]).then(function (res) {
-				if (res.code !== 0) throw new Error((res.stderr || '').trim() || _('启用失败'));
-				ui.addNotification(null, E('p', {}, [ _('已切换为旁路由模式') ]), 'info');
-				setTimeout(function () { location.reload(); }, 1500);
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
+		function act(args, okText) {
+			return kit.exec(SH, args).then(function () {
+				kit.notify('ok', okText);
+				kit.reload(1200);
 			});
-		};
+		}
 
-		o = s.option(form.Button, '_disable', _('恢复普通路由'));
-		o.inputstyle = 'reset';
-		o.inputtitle = _('恢复');
-		o.onclick = function () {
-			return fs.exec('/usr/libexec/systools/side_route.sh', [ 'disable' ]).then(function (res) {
-				if (res.code !== 0) throw new Error((res.stderr || '').trim() || _('恢复失败'));
-				ui.addNotification(null, E('p', {}, [ _('已恢复普通路由模式') ]), 'info');
-				setTimeout(function () { location.reload(); }, 1500);
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
-			});
-		};
+		return E('div', { 'class': 'cbi-map' }, [
+			E('h2', {}, [ '旁路由' ]),
 
-		o = s.option(form.Button, '_detect', _('探测当前网络'));
-		o.inputstyle = 'action';
-		o.inputtitle = _('探测');
-		o.onclick = function () {
-			return fs.exec('/usr/libexec/systools/side_route.sh', [ 'detect' ]).then(function (res) {
-				ui.showModal(_('探测结果'), [
-					E('pre', {}, [ (res.stdout || '') + (res.stderr || '') ]),
-					E('div', { 'class': 'right' }, [
-						E('button', { 'class': 'btn', 'click': ui.hideModal }, [ _('关闭') ])
-					])
-				]);
-			});
-		};
+			kit.card({ title: '当前状态' }, [
+				kit.kv([
+					[ '模式', kit.badge(on ? '旁路由' : '普通路由', on ? 'info' : 'ok') ],
+					[ 'LAN IP', st.lan_ip || '—' ],
+					[ '默认网关', st.gateway || '—' ],
+					[ 'LAN DHCP', kit.badge(st.dhcp_enabled === 'yes' ? '开启' : '关闭',
+					                        st.dhcp_enabled === 'yes' ? 'ok' : 'muted') ],
+					[ 'WAN 区域 NAT', kit.badge(st.masq_status === 'enabled' ? '开启' : '关闭',
+					                            st.masq_status === 'enabled' ? 'ok' : 'muted') ],
+					[ 'IPv4 转发', kit.badge(st.ip_forward === 'enabled' ? '开启' : '关闭',
+					                         st.ip_forward === 'enabled' ? 'ok' : 'err') ]
+				])
+			]),
 
-		return m.render();
+			kit.card({
+				title: '旁路由模式',
+				desc: '当作主路由后面的二级设备用：关掉本机 DHCP、关掉 WAN 的 NAT，把网关指到主路由。'
+			}, [
+				kit.note('开启后本机的 DHCP 会关闭，局域网里的设备要靠主路由分配地址。' +
+				         '如果这台设备是唯一的路由器，不要开。', 'warn'),
+				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap' }, [
+					kit.btn({
+						label: '启用旁路由', tone: 'apply', busyText: '切换中…',
+						confirm: '会关闭本机 DHCP 和 WAN NAT，需要重新连主路由的网段。继续？',
+						run: function () { return act([ 'enable' ], '已切换为旁路由'); }
+					}),
+					kit.btn({
+						label: '恢复普通路由', tone: 'action', busyText: '切换中…',
+						run: function () { return act([ 'disable' ], '已恢复普通路由'); }
+					}),
+					kit.btn({
+						label: '重新探测网络', tone: 'reset', busyText: '探测中…',
+						done: function (out) { kit.showText('探测结果', out); },
+						run: function () { return kit.exec(SH, [ 'detect' ]); }
+					})
+				])
+			])
+		]);
 	},
 
 	handleSaveApply: null,

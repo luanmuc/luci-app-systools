@@ -1,80 +1,58 @@
 'use strict';
 'require view';
-'require form';
-'require fs';
-'require ui';
-'require uci';
+'require systools.kit as kit';
+
+var SH = '/usr/libexec/systools/config.sh';
 
 return view.extend({
-	load: function () {
-		return uci.load('systools');
-	},
+	load: function () { return Promise.resolve({}); },
 
 	render: function () {
-		var m, s, o;
+		var path = kit.textInput({ placeholder: '/tmp/systools-export.txt' });
 
-		m = new form.Map('systools', _('配置管理'),
-			_('导出、导入本插件的 UCI 配置。导入会覆盖现有配置，操作前会自动备份。'));
+		return E('div', { 'class': 'cbi-map' }, [
+			E('h2', {}, [ '配置管理' ]),
 
-		s = m.section(form.NamedSection, 'global', 'global', _('导出'));
-		s.anonymous = true;
+			kit.card({
+				title: '导出',
+				desc: '把本插件的 UCI 配置导成文本，存在路由器的 /tmp 下，重启会丢。'
+			}, [
+				kit.btn({
+					label: '导出到 /tmp', tone: 'action', busyText: '导出中…',
+					done: function (out) {
+						var f = (out || '').split(/\r?\n/).pop();
+						kit.notify('ok', '已导出到 ' + f + '，可用 scp 取走');
+					},
+					run: function () { return kit.exec(SH, [ 'export' ]); }
+				})
+			]),
 
-		o = s.option(form.Button, '_export', _('导出配置'));
-		o.inputstyle = 'action';
-		o.inputtitle = _('导出到 /tmp');
-		o.onclick = function () {
-			return fs.exec('/usr/libexec/systools/config.sh', [ 'export' ]).then(function (res) {
-				if (res.code !== 0)
-					throw new Error((res.stderr || '').trim() || _('导出失败'));
-				var path = (res.stdout || '').trim().split(/\r?\n/).pop();
-				ui.addNotification(null, E('p', {}, [
-					_('已导出到 '), E('code', {}, [ path ]),
-					_('，可用 scp 取走。')
-				]), 'info');
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
-			});
-		};
+			kit.card({
+				title: '导入',
+				desc: '填一个已经放到路由器上的配置文件路径。导入前会自动备份到 /etc/systools/last-import.bak。'
+			}, [
+				kit.field('文件路径', path),
+				kit.btn({
+					label: '导入', tone: 'apply', busyText: '导入中…',
+					confirm: '导入会覆盖当前配置，原配置自动备份。继续？',
+					run: function () {
+						var p = path.value.trim();
+						if (!p) throw new Error('请填配置文件路径');
+						if (p.charAt(0) !== '/') throw new Error('要写绝对路径');
+						return kit.exec(SH, [ 'import', p ]).then(function () {
+							kit.notify('ok', '导入成功');
+						});
+					}
+				})
+			]),
 
-		s = m.section(form.NamedSection, 'global', 'global', _('导入'));
-		s.anonymous = true;
-
-		o = s.option(form.Value, '_import_path', _('配置文件路径'));
-		o.write = function () {};
-		o.remove = function () {};
-		o.placeholder = '/tmp/systools-export.txt';
-		o.rmempty = true;
-
-		o = s.option(form.Button, '_import', _('导入配置'));
-		o.inputstyle = 'reset';
-		o.inputtitle = _('导入');
-		o.onclick = function (ev, section_id) {
-			var input = document.querySelector('[name="cbid.systools.global._import_path"]');
-			var path = input ? input.value.trim() : '';
-
-			if (!path) {
-				ui.addNotification(null, E('p', {}, [ _('请先填写配置文件路径') ]), 'warning');
-				return;
-			}
-
-			if (!/^[A-Za-z0-9._\-\/]+$/.test(path)) {
-				ui.addNotification(null, E('p', {}, [ _('路径含非法字符') ]), 'danger');
-				return;
-			}
-
-			if (!confirm(_('导入会覆盖当前配置（原配置会自动备份到 /etc/systools/last-import.bak）。继续？')))
-				return;
-
-			return fs.exec('/usr/libexec/systools/config.sh', [ 'import', path ]).then(function (res) {
-				if (res.code !== 0)
-					throw new Error((res.stderr || '').trim() || _('导入失败：文件不存在或格式不正确'));
-				ui.addNotification(null, E('p', {}, [ _('导入成功，配置已生效') ]), 'info');
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'danger');
-			});
-		};
-
-		return m.render();
+			kit.card({ title: '备份位置' }, [
+				kit.kv([
+					[ '最近一次导入前的配置', E('code', {}, [ '/etc/systools/last-import.bak' ]) ],
+					[ '本插件配置文件', E('code', {}, [ '/etc/config/systools' ]) ]
+				])
+			])
+		]);
 	},
 
 	handleSaveApply: null,
