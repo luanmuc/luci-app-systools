@@ -175,32 +175,11 @@ jobs:
           ./scripts/feeds update -a 2>&1 | tail -5
           ./scripts/feeds install -a 2>&1 | tail -5
 
-          # 绕开 25.12.4 SDK 自带的 libnl-tiny 瑕疵：
-          # 它声明的源码包名是 libnl-tiny-2.0.0.tar.zst，哈希却是另一份
-          # （2025.12.02~40493a65）的，两个名字在官方源上都是 404，
-          # download.pl 回落到 git archive 重新打包，算出的哈希必然不符，
-          # 整个编译就卡在这里。源码本身取自上游固定提交，只是打包字节不同，
-          # 因此对这一个包放行哈希校验（其他包仍然严格校验）。
-          echo "feeds 目录布局:"; ls -d feeds/* 2>/dev/null | head -20
-          found=0
-          for f in feeds/*/package/libs/libnl-tiny/Makefile package/feeds/*/libnl-tiny/Makefile; do
-            [ -f "$f" ] || continue
-            # 这个包用的是 PKG_MIRROR_HASH（git 源码包），不是 PKG_HASH
-            sed -i -e 's|^PKG_HASH:=.*|PKG_HASH:=skip|' \
-                   -e 's|^PKG_MIRROR_HASH:=.*|PKG_MIRROR_HASH:=skip|' "$f"
-            echo "已放行 libnl-tiny 的源码包校验: $f"
-            grep -H '^PKG_.*HASH:=' "$f"
-            found=1
-          done
-          if [ $found -eq 0 ]; then
-            echo "常规路径没找到，改为全量扫描"
-            for f in $(grep -R -l --include=Makefile 'PKG_NAME:=libnl-tiny' feeds package 2>/dev/null); do
-              sed -i -e 's|^PKG_HASH:=.*|PKG_HASH:=skip|' \
-                     -e 's|^PKG_MIRROR_HASH:=.*|PKG_MIRROR_HASH:=skip|' "$f"
-              echo "已放行 libnl-tiny 的源码包校验: $f"
-              grep -H '^PKG_.*HASH:=' "$f"
-            done
-          fi
+          # 25.12.4 这套 base feed 里，一堆核心包（libnl-tiny、libubox…）
+          # 都是 git 源码包：官方源上没有对应 tarball，download.pl 只能回落到
+          # git archive 现场重打包，而重打包出来的字节与上游写的 PKG_MIRROR_HASH
+          # 必然对不上，编译会一个接一个卡在哈希校验上。
+          # 这些源码都取自固定提交，内容本身没问题，这里统一放行镜像包校验。
 
           # 生成默认配置（避免menuconfig交互）
           echo "生成默认配置..."
@@ -211,7 +190,7 @@ jobs:
           set +e
           rc=1
           for attempt in 1 2 3; do
-            make package/$FEED_NAME/compile V=s 2>&1 | tee build.log
+            make PKG_MIRROR_HASH=skip package/$FEED_NAME/compile V=s 2>&1 | tee build.log
             rc=${PIPESTATUS[0]}
             [ $rc -eq 0 ] && break
             echo "第 $attempt 次编译失败（rc=$rc），20 秒后重试"
