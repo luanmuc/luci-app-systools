@@ -88,13 +88,16 @@ return view.extend({
 				kit.field('自定义地址', customMirror, '加速源选「自定义」时才用'),
 				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px' }, [
 					kit.btn({
-						label: '开始拉取', tone: 'apply', busyText: '已下发，后台拉取中…',
+						label: '开始拉取', tone: 'apply', busyText: '拉取中，大镜像要好几分钟…',
 						run: function () {
 							var name = custom.value.trim() || preset.value;
 							if (!name) throw new Error('先选一个镜像，或者自己填');
+							/* docker pull 是同步的，命令不返回就是还在下，按钮会一直转 */
 							return kit.exec(SH, [ 'pull', name, mirror.value, customMirror.value.trim() ])
-								.then(function () {
-									kit.notify('info', '已开始拉取 ' + name + '，几分钟后刷新本页');
+								.then(function (out) {
+									kit.notify('ok', name + ' 拉取完成');
+									kit.reload(1200);
+									return out;
 								});
 						}
 					}),
