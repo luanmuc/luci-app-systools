@@ -86,6 +86,14 @@ jobs:
         id: sdk_download
         run: |
           echo "==================== 下载 SDK ===================="
+
+          # 缓存按前缀恢复时可能拿到一份不完整、甚至是嵌套的 sdk 目录，
+          # 直接往里解压再 mv 会撞 "Directory not empty"。这里先校验，坏的直接删。
+          if [ -e sdk ] && [ ! -f sdk/Makefile ]; then
+            echo "缓存里的 sdk 不完整，删除后重新下载"
+            rm -rf sdk
+          fi
+
           VERSION=${{ matrix.openwrt_version }}
           TARGET=${{ matrix.sdk_target }}
 
@@ -115,19 +123,24 @@ jobs:
           echo "正在下载 SDK..."
           curl -fSL --retry 3 --retry-delay 5 "$SDK_URL" -o sdk_archive
 
-          # 根据文件扩展名解压
+          # 先解到临时目录再搬，避免和已存在的 sdk/ 混在一起
+          rm -rf sdk_extract && mkdir -p sdk_extract
           if echo "$SDK_FILE" | grep -q "\.tar\.zst$"; then
             echo "检测到 .tar.zst 格式"
-            tar --zstd -xf sdk_archive
+            tar --zstd -xf sdk_archive -C sdk_extract
           elif echo "$SDK_FILE" | grep -q "\.tar\.xz$"; then
             echo "检测到 .tar.xz 格式"
-            tar -xf sdk_archive
+            tar -xf sdk_archive -C sdk_extract
           else
             echo "未知压缩格式，尝试通用解压..."
-            tar -xf sdk_archive
+            tar -xf sdk_archive -C sdk_extract
           fi
 
-          mv openwrt-sdk-* sdk
+          INNER=$(ls -d sdk_extract/*/ 2>/dev/null | head -1)
+          [ -n "$INNER" ] || { echo "解压后没找到 SDK 目录"; exit 1; }
+          rm -rf sdk
+          mv "$INNER" sdk
+          rm -rf sdk_extract
           echo "SDK 下载成功"
           echo "SDK 大小: $(du -h sdk_archive | cut -f1)"
           echo ""
@@ -431,16 +444,19 @@ jobs:
           FMT="${{ matrix.package_format }}"
           F=$(ls output/*.${FMT} 2>/dev/null | head -1)
           [ -n "$F" ] || { echo "没有找到产物"; exit 1; }
-          NAME=$(basename "$F")
           SHA=$(sha256sum "$F" | awk '{print $1}')
           SIZE=$(stat -c%s "$F")
-          if [ -f "dist/manifest-${FMT}.json" ] && grep -q "\"sha256\": \"$SHA\"" "dist/manifest-${FMT}.json"; then
-            echo "dist 已经是最新（sha256 相同），跳过"
-            exit 0
-          fi
           VER=$(grep '^PKG_VERSION:=' Makefile | head -1 | cut -d= -f2 | tr -d ' ')
           REL=$(grep '^PKG_RELEASE:=' Makefile | head -1 | cut -d= -f2 | tr -d ' ')
           VER="${VER}-r${REL:-1}"
+          # 文件名带版本号，jsDelivr 上每个版本都是新路径，不会被旧缓存命中
+          NAME="${{ env.PKG_NAME }}-${VER}.${FMT}"
+          if [ -f "dist/manifest-${FMT}.json" ] &&
+             grep -q "\"file\": \"$NAME\"" "dist/manifest-${FMT}.json" &&
+             grep -q "\"sha256\": \"$SHA\"" "dist/manifest-${FMT}.json"; then
+            echo "dist 已经是最新（文件名与 sha256 都相同），跳过"
+            exit 0
+          fi
           mkdir -p dist
           cp "$F" "dist/$NAME"
           cat > "dist/manifest-${FMT}.json" <<EOF
