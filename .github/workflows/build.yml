@@ -50,10 +50,11 @@ jobs:
           path: |
             sdk
             sdk/dl
+          # 只能按版本恢复。原来最后一行是通用的 `sdk-`，snapshots 的 job
+          # 会命中 24.10.8 的缓存，结果用 24.10 的 SDK 去出 apk，必然找不到产物。
           key: ${{ runner.os }}-sdk-${{ matrix.openwrt_version }}-${{ hashFiles('**/Makefile') }}
           restore-keys: |
             ${{ runner.os }}-sdk-${{ matrix.openwrt_version }}-
-            ${{ runner.os }}-sdk-
 
       - name: 打印环境信息
         run: |
