@@ -3,7 +3,6 @@
 		"description": "Grant access to System Tools (network wizards + smart home)",
 		"read": {
 			"file": {
-				"/usr/libexec/systools/*": [ "exec" ],
 				"/etc/config/systools": [ "read" ],
 				"/etc/systools/*": [ "read" ],
 				"/etc/docker/daemon.json": [ "read" ],
@@ -23,6 +22,7 @@
 		},
 		"write": {
 			"file": {
+				"/usr/libexec/systools/*": [ "exec" ],
 				"/etc/config/systools": [ "write" ],
 				"/etc/systools/*": [ "write" ],
 				"/etc/docker/daemon.json": [ "write" ],
