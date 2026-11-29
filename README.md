@@ -107,7 +107,7 @@ luci-app-systools/
 │   ├── smarthome_network.sh
 │   └── config.sh                 # 配置导出/导入（避免把 /bin/sh 的 exec 权限开给插件）
 ├── root/etc/config/systools
-└── po/{en,zh_Hans}/
+└── (不再有 po/：界面文案直接写中文，跳过多语言这一层)
 ```
 
 
