@@ -178,8 +178,22 @@ jobs:
           echo "生成默认配置..."
           make defconfig 2>&1 | tail -10
 
-          # 编译包
-          make package/$FEED_NAME/compile V=s 2>&1 | tee build.log
+          # 编译包。下载源码包偶尔会超时（dl/ 拉不动），失败重试两次，
+          # 三次都不行才判失败，避免一次网络抖动就整轮红。
+          set +e
+          rc=1
+          for attempt in 1 2 3; do
+            make package/$FEED_NAME/compile V=s 2>&1 | tee build.log
+            rc=${PIPESTATUS[0]}
+            [ $rc -eq 0 ] && break
+            echo "第 $attempt 次编译失败（rc=$rc），20 秒后重试"
+            sleep 20
+          done
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "三次编译都失败"
+            exit 1
+          fi
           
           # 查找生成的包
           cd ..
