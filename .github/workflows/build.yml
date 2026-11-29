@@ -181,12 +181,21 @@ jobs:
           # download.pl 回落到 git archive 重新打包，算出的哈希必然不符，
           # 整个编译就卡在这里。源码本身取自上游固定提交，只是打包字节不同，
           # 因此对这一个包放行哈希校验（其他包仍然严格校验）。
-          for f in $(find -L feeds package -path '*libnl-tiny/Makefile' 2>/dev/null); do
-            if grep -q '^PKG_HASH:=' "$f"; then
+          echo "feeds 目录布局:"; ls -d feeds/* 2>/dev/null | head -20
+          found=0
+          for f in feeds/*/package/libs/libnl-tiny/Makefile package/feeds/*/libnl-tiny/Makefile; do
+            [ -f "$f" ] || continue
+            sed -i 's|^PKG_HASH:=.*|PKG_HASH:=skip|' "$f"
+            echo "已放行 libnl-tiny 的源码包校验: $f"
+            found=1
+          done
+          if [ $found -eq 0 ]; then
+            echo "常规路径没找到，改为全量扫描"
+            for f in $(grep -R -l --include=Makefile 'PKG_NAME:=libnl-tiny' feeds package 2>/dev/null); do
               sed -i 's|^PKG_HASH:=.*|PKG_HASH:=skip|' "$f"
               echo "已放行 libnl-tiny 的源码包校验: $f"
-            fi
-          done
+            done
+          fi
 
           # 生成默认配置（避免menuconfig交互）
           echo "生成默认配置..."
