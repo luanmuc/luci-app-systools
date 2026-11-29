@@ -5,12 +5,17 @@
 
 return view.extend({
 	load: function () {
-		return L.resolveDefault(fs.read('/etc/openwrt_release'), '');
+		return Promise.all([
+			L.resolveDefault(fs.read('/etc/openwrt_release'), ''),
+			kit.run('selfupdate.sh', [ 'status' ]).then(function (r) { return kit.parseKV(r.out); })
+				.catch(function () { return {}; })
+		]);
 	},
 
 	render: function (data) {
+		var info = data[1] || {};
 		var rel = {};
-		(data || '').split(/\r?\n/).forEach(function (line) {
+		(data[0] || '').split(/\r?\n/).forEach(function (line) {
 			var m = line.match(/^([A-Z_]+)='?([^']*)'?$/);
 			if (m) rel[m[1]] = m[2];
 		});
@@ -20,7 +25,7 @@ return view.extend({
 
 			kit.card({ title: '版本' }, [
 				kit.kv([
-					[ '插件版本', '2.0.0' ],
+					[ '插件版本', info.installed || '未知' ],
 					[ '界面', 'LuCI JS 视图' ],
 					[ '后端', '纯 shell 脚本，命令行可直接调用' ],
 					[ '发行版', ((rel.DISTRIB_ID || '') + ' ' + (rel.DISTRIB_RELEASE || '')).trim() || '—' ]

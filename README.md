@@ -29,7 +29,11 @@ OpenWrt 上的一组常用运维页面：上网设置、IPv6、旁路由、设�
 
 ### 其它
 
-配置导出 / 导入、关于。
+配置导出 / 导入、插件更新、关于。
+
+**插件更新**走 jsDelivr 的 CDN 通道（gcore / fastly / cdn 三个域名轮询，最后兜底 gh-proxy），
+下载后强制 sha256 校验再安装，只换插件自己的文件，不动 `/etc/config`。
+想换源可以设 `UPDATE_BASE` 指向自己的反代：`UPDATE_BASE=https://example.com/gh/<仓库>@main/dist`。
 
 ## 目录结构
 
@@ -38,7 +42,7 @@ luci-app-systools/
 ├── Makefile
 ├── htdocs/luci-static/resources/
 │   ├── systools/kit.js                  # 卡片 / 徽章 / 带忙碌态的按钮
-│   └── view/systools/*.js               # 12 个页面
+│   └── view/systools/*.js               # 13 个页面
 ├── root/
 │   ├── usr/share/luci/menu.d/
 │   ├── usr/share/rpcd/acl.d/            # 只授 /usr/libexec/systools/* 的 exec
