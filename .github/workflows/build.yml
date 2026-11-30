@@ -186,9 +186,16 @@ jobs:
 
           # 先更新 feeds。luci.mk 就在 feeds/luci 里，SDK 刚解压时还没有，
           # 顺序反了的话 Makefile 的 include 会失败，包解析不出来，compile 就是个空操作。
-          echo "更新 feeds..."
-          ./scripts/feeds update -a 2>&1 | tail -5
-          ./scripts/feeds install -a 2>&1 | tail -5
+          # feeds 是 git 仓库，网络卡住时 git fetch 不会自己超时；SDK 缓存里
+          # 已经带 feeds 的就不再重复 update，避免整轮构建被一个卡死的 fetch 拖住。
+          if [ -f feeds/luci/luci.mk ]; then
+            echo "feeds 已随 SDK 缓存恢复，跳过 update"
+          else
+            echo "更新 feeds..."
+            timeout 900 ./scripts/feeds update -a 2>&1 | tail -5
+            [ -f feeds/luci/luci.mk ] || { echo "feeds 更新失败"; exit 1; }
+          fi
+          timeout 300 ./scripts/feeds install -a 2>&1 | tail -5 || true
 
           # 25.12.4 这套 base feed 里，一堆核心包（libnl-tiny、libubox…）
           # 都是 git 源码包：官方源上没有对应 tarball，download.pl 只能回落到
@@ -198,14 +205,14 @@ jobs:
 
           # 生成默认配置（避免menuconfig交互）
           echo "生成默认配置..."
-          make defconfig 2>&1 | tail -10
+          timeout 300 make defconfig 2>&1 | tail -10
 
           # 编译包。下载源码包偶尔会超时（dl/ 拉不动），失败重试两次，
           # 三次都不行才判失败，避免一次网络抖动就整轮红。
           set +e
           rc=1
           for attempt in 1 2 3; do
-            make PKG_MIRROR_HASH=skip package/$FEED_NAME/compile V=s 2>&1 | tee build.log
+            timeout 1500 make PKG_MIRROR_HASH=skip package/$FEED_NAME/compile V=s 2>&1 | tee build.log
             rc=${PIPESTATUS[0]}
             [ $rc -eq 0 ] && break
             echo "第 $attempt 次编译失败（rc=$rc），20 秒后重试"
