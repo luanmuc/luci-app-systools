@@ -31,7 +31,8 @@ OpenWrt 上的一组常用运维页面：上网设置、IPv6、旁路由、设�
 
 配置导出 / 导入、插件更新、关于。
 
-**插件更新**走 jsDelivr 的 CDN 通道（gcore / fastly / cdn 三个域名轮询，最后兜底 gh-proxy），
+**插件更新**的清单优先走 gh-proxy / ghproxy 的 raw 反代（没有 jsDelivr 那种 @main 长缓存，
+发版后立刻能看到新版本），再退 gcore / fastly / cdn 三个 jsDelivr 域名，最后直连 raw。
 下载后强制 sha256 校验再安装，只换插件自己的文件，不动 `/etc/config`。
 想换源可以设 `UPDATE_BASE` 指向自己的反代：`UPDATE_BASE=https://example.com/gh/<仓库>@main/dist`。
 
