@@ -2,10 +2,17 @@
 'require view';
 'require systools.kit as kit';
 
+/* rpcd 的 exec 按 PATH 找命令，/usr/libexec/systools 不在 PATH 里，
+ * ACL 也是按这个绝对路径授的权，必须写全路径。 */
+var SH = '/usr/libexec/systools/selfupdate.sh';
+
 return view.extend({
 	load: function () {
-		return kit.run('selfupdate.sh', [ 'status' ]).then(function (r) {
+		return kit.run(SH, [ 'status' ]).then(function (r) {
 			return kit.parseKV(r.out);
+		}).catch(function () {
+			/* 脚本缺失或权限没配好时别把整页弄挂，按「未知」展示 */
+			return {};
 		});
 	},
 
@@ -62,9 +69,13 @@ return view.extend({
 			tone: 'action',
 			busyText: '检查中…',
 			run: function () {
+				/* 每次检查前先作废上一次的结果，避免拿着旧 sha 去装 */
+				state.file = ''; state.sha256 = ''; state.size = '';
+				installBtn.disabled = true;
+				installBtn.style.opacity = '.5';
 				resultBox.innerHTML = '';
 				resultBox.appendChild(kit.note('正在连接更新源…', 'muted'));
-				return kit.exec('selfupdate.sh', [ 'check' ]);
+				return kit.exec(SH, [ 'check' ]);
 			},
 			done: function (out) { showCheck(out); }
 		});
@@ -78,7 +89,7 @@ return view.extend({
 				if (!state.file) return Promise.reject(new Error('还没检查更新'));
 				resultBox.innerHTML = '';
 				resultBox.appendChild(kit.note('正在下载并校验…', 'muted'));
-				return kit.exec('selfupdate.sh', [ 'install', state.file, state.sha256, state.size || '0' ]);
+				return kit.exec(SH, [ 'install', state.file, state.sha256, state.size || '0' ]);
 			},
 			done: function (out) {
 				var kv = kit.parseKV(out);

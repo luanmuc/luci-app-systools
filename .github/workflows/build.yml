@@ -24,7 +24,6 @@ on:
 env:
   FEED_NAME: systools
   PKG_NAME: luci-app-systools
-  PKG_VERSION: '2.0.0'
 jobs:
   build:
     name: Build ${{ matrix.openwrt_version }}

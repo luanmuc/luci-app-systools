@@ -3,11 +3,13 @@
 'require systools.kit as kit';
 'require fs';
 
+var SH = '/usr/libexec/systools/selfupdate.sh';
+
 return view.extend({
 	load: function () {
 		return Promise.all([
 			L.resolveDefault(fs.read('/etc/openwrt_release'), ''),
-			kit.run('selfupdate.sh', [ 'status' ]).then(function (r) { return kit.parseKV(r.out); })
+			kit.run(SH, [ 'status' ]).then(function (r) { return kit.parseKV(r.out); })
 				.catch(function () { return {}; })
 		]);
 	},
