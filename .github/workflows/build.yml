@@ -203,6 +203,14 @@ jobs:
           # 必然对不上，编译会一个接一个卡在哈希校验上。
           # 这些源码都取自固定提交，内容本身没问题，这里统一放行镜像包校验。
 
+          # 显式固定包管理器，避免 SDK 默认值变化后 25.12 job 又去出 ipk。
+          # 24.10 必须关掉 apk，25.12 必须打开。
+          if [ "$FORMAT" = "apk" ]; then
+            echo "CONFIG_USE_APK=y" >> .config
+          else
+            echo "# CONFIG_USE_APK is not set" >> .config
+          fi
+
           # 生成默认配置（避免menuconfig交互）
           echo "生成默认配置..."
           timeout 300 make defconfig 2>&1 | tail -10
