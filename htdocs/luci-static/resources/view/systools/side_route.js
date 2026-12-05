@@ -16,7 +16,7 @@ return view.extend({
 		function act(args, okText, delay) {
 			return kit.exec(SH, args).then(function () {
 				kit.notify('ok', okText);
-				kit.reload(delay || 1200);
+				kit.waitAndReload();
 			});
 		}
 

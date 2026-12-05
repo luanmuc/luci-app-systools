@@ -23,7 +23,7 @@ return view.extend({
 		function apply(args, okText) {
 			return kit.exec(SH, args).then(function () {
 				kit.notify('ok', okText);
-				kit.reload(1500);
+				kit.waitAndReload();
 			});
 		}
 

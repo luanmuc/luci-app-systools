@@ -20,6 +20,7 @@ return view.extend({
 	render: function (data) {
 		var st = data.st || {};
 		var mounts = data.mounts || [];
+		var noDocker = st.docker === 'missing';
 		var low = st.low_space_warning === 'yes';
 		var pct = parseInt(st.use_pct || '0', 10) || 0;
 
@@ -36,6 +37,7 @@ return view.extend({
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, [ '存储' ]),
 
+			noDocker ? kit.note('这台设备上还没装 Docker。存储迁移只对 Docker 数据目录有意义，装好 Docker 再回来。', 'warn') : '',
 			low ? kit.note('磁盘剩余不到 10%，再拉镜像可能直接失败。', 'err') : '',
 
 			kit.card({ title: '数据目录' }, [
@@ -47,7 +49,7 @@ return view.extend({
 				E('div', { 'style': 'margin-top:10px' }, [ kit.bar(pct) ])
 			]),
 
-			kit.card({
+			noDocker ? '' : kit.card({
 				title: '迁移到 U 盘',
 				desc: '会先停 Docker，把现有数据整个复制过去，改 daemon.json 后再启动。数据多的时候慢，别断电。'
 			}, [

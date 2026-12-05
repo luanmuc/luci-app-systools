@@ -47,6 +47,12 @@ if [ -z "$CURRENT_VERSION" ]; then
         set systools.smarthome.enabled='1'
 UCIEOF
     uci commit systools
+
+    # 目录与出厂快照：网口「恢复默认」靠它，避免写死某机型的端口名
+    mkdir -p /etc/systools/export /etc/systools/backup
+    [ -x /usr/libexec/systools/port_manager.sh ] && \
+        /usr/libexec/systools/port_manager.sh save-factory >/dev/null 2>&1
+
     log_info "默认配置创建完成"
     exit 0
 fi
@@ -96,6 +102,11 @@ if [ "$CURRENT_VERSION" != "$TARGET_VERSION" ]; then
 fi
 
 uci commit systools
+
+# 升级路径也要补齐目录和快照（老版本升上来时没有 factory 快照）
+mkdir -p /etc/systools/export /etc/systools/backup
+[ -x /usr/libexec/systools/port_manager.sh ] && \
+    /usr/libexec/systools/port_manager.sh save-factory >/dev/null 2>&1
 
 log_info "System Tools 配置初始化/升级完成"
 exit 0
