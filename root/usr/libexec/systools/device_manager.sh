@@ -20,10 +20,24 @@ log() {
 
 backup_config() {
     log "备份配置..."
-    mkdir -p "$BACKUP_DIR"
-    cp /etc/config/dhcp "$BACKUP_DIR/dhcp.backup" 2>/dev/null
-    cp /etc/config/systools "$BACKUP_DIR/systools.backup" 2>/dev/null
+    mkdir -p "$BACKUP_DIR" || { log "错误：无法创建备份目录 $BACKUP_DIR"; return 1; }
+
+    # 备份失败就不能往下走：撤销点没建起来，后面改坏了没法回滚
+    if [ -s /etc/config/dhcp ]; then
+        cp /etc/config/dhcp "$BACKUP_DIR/dhcp.backup" 2>/dev/null
+        [ -s "$BACKUP_DIR/dhcp.backup" ] || { log "错误：dhcp 备份失败"; return 1; }
+    else
+        log "错误：/etc/config/dhcp 不存在或为空，无法备份"
+        return 1
+    fi
+
+    if [ -s /etc/config/systools ]; then
+        cp /etc/config/systools "$BACKUP_DIR/systools.backup" 2>/dev/null
+        [ -s "$BACKUP_DIR/systools.backup" ] || { log "错误：systools 备份失败"; return 1; }
+    fi
+
     log "配置备份完成"
+    return 0
 }
 
 rollback_config() {
@@ -136,7 +150,9 @@ set_nickname() {
     local safe
     safe=$(mac_safe_name "$mac")
 
-    backup_config
+    if ! backup_config; then
+        return 1
+    fi
 
     if [ -z "$nickname" ]; then
         uci -q delete "systools.device_$safe"
@@ -236,7 +252,10 @@ set_static_ip() {
     fi
 
     # 校验都过了才留快照，否则一次无效操作就把上一次的撤销点冲掉
-    backup_config
+    if ! backup_config; then
+        release_lock "network_config"
+        return 1
+    fi
 
     sec=$(find_host_section "$lower" || true)
 
