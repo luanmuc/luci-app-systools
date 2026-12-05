@@ -455,14 +455,17 @@ detach_with_lock() {
             exit $rc
         ' sh "$lock_dir" "$@" >/dev/null 2>&1 &
     else
-        (
-            echo $$ > "$lock_dir/pid"
+        # 没有 setsid 时也必须是新进程：ash 的子 shell 里 $$ 仍是父进程，
+        # 直接 ( ... ) & 会把父 PID 写进锁文件，父进程一退出锁就被当成陈旧锁。
+        sh -c '
+            lock="$1"; shift
+            echo $$ > "$lock/pid"
             "$@"
             rc=$?
-            rm -f "$lock_dir/pid"
-            rmdir "$lock_dir" 2>/dev/null
+            rm -f "$lock/pid"
+            rmdir "$lock" 2>/dev/null
             exit $rc
-        ) >/dev/null 2>&1 &
+        ' sh "$lock_dir" "$@" >/dev/null 2>&1 &
     fi
     return 0
 }

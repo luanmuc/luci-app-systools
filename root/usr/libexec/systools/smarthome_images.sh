@@ -112,7 +112,16 @@ pull_image() {
     echo "开始拉取镜像: $image_name"
     echo "镜像源: ${mirror_source:-official}"
 
+    # 改 daemon.json 之前留一份回滚副本：加速地址不可用时 dockerd 会直接起不来，
+    # 不退回旧配置的话，机器上所有容器都跟着停，重启也不会自己好。
+    local daemon_json="/etc/docker/daemon.json" daemon_saved=""
+    if [ -f "$daemon_json" ]; then
+        daemon_saved=$(mktemp /tmp/systools_daemon.XXXXXX)
+        cp "$daemon_json" "$daemon_saved" 2>/dev/null || daemon_saved=""
+    fi
+
     if ! configure_mirror "$mirror_source" "$custom_mirror"; then
+        [ -n "$daemon_saved" ] && rm -f "$daemon_saved"
         release_lock "docker_pull"
         return 1
     fi
@@ -120,11 +129,24 @@ pull_image() {
     if [ "$MIRROR_CHANGED" = "1" ]; then
         echo "镜像加速配置已更新，重启 Docker..."
         if ! restart_docker; then
-            log_error "Docker 重启失败，镜像加速配置可能有问题"
+            log_error "Docker 重启失败，正在回滚 daemon.json"
+            if [ -n "$daemon_saved" ]; then
+                cp "$daemon_saved" "$daemon_json"
+                if restart_docker; then
+                    log_warn "已回滚到原 daemon.json，Docker 恢复运行"
+                else
+                    log_error "回滚后 Docker 仍无法启动，请检查 $daemon_json 与容器配置"
+                fi
+            else
+                rm -f "$daemon_json"
+                restart_docker || log_error "移除 daemon.json 后 Docker 仍无法启动"
+            fi
+            [ -n "$daemon_saved" ] && rm -f "$daemon_saved"
             release_lock "docker_pull"
             return 1
         fi
     fi
+    [ -n "$daemon_saved" ] && rm -f "$daemon_saved"
 
     echo "正在拉取镜像，请稍候..."
 
@@ -200,7 +222,7 @@ prune_images() {
     check_docker || return 1
 
     local count
-    count=$(docker images -f "dangling=true" -q 2>/dev/null | wc -l)
+    count=$(docker images -f "dangling=true" -q 2>/dev/null | wc -l | tr -d ' ')
 
     if [ "$count" -eq 0 ]; then
         echo "No dangling images to clean"
@@ -216,7 +238,7 @@ get_image_stats() {
     check_docker || return 1
 
     local total_count total_size
-    total_count=$(docker images -q 2>/dev/null | wc -l)
+    total_count=$(docker images -q 2>/dev/null | wc -l | tr -d ' ')
     # 用 --format 拿字段，不按列号猜（docker system df 的列序会随版本变）
     total_size=$(docker system df --format '{{.Type}}|{{.Size}}' 2>/dev/null \
         | awk -F'|' '$1 == "Images" { print $2; exit }')

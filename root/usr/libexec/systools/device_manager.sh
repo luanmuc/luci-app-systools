@@ -169,9 +169,13 @@ validate_static_ip() {
 
         if [ -n "$net" ] && [ -n "$bc" ]; then
             local ip_int net_int bc_int
-            ip_int=$(ip_to_int "$ip")
-            net_int=$(ip_to_int "$net")
-            bc_int=$(ip_to_int "$bc")
+            ip_int=$(ip_to_int "$ip") || ip_int=""
+            net_int=$(ip_to_int "$net") || net_int=""
+            bc_int=$(ip_to_int "$bc") || bc_int=""
+            if [ -z "$ip_int" ] || [ -z "$net_int" ] || [ -z "$bc_int" ]; then
+                log "错误：无法换算 $ip 的网段，拒绝绑定"
+                return 1
+            fi
             if [ "$ip_int" -le "$net_int" ] || [ "$ip_int" -ge "$bc_int" ]; then
                 log "错误：$ip 不在 LAN 网段 $net/$lan_mask 内"
                 return 1
@@ -224,16 +228,19 @@ set_static_ip() {
         return 1
     fi
 
-    backup_config
-
-    sec=$(find_host_section "$lower" || true)
-
     if [ "$enable" = "1" ] || [ "$enable" = "true" ]; then
         if ! validate_static_ip "$lower" "$ip"; then
             release_lock "network_config"
             return 1
         fi
+    fi
 
+    # 校验都过了才留快照，否则一次无效操作就把上一次的撤销点冲掉
+    backup_config
+
+    sec=$(find_host_section "$lower" || true)
+
+    if [ "$enable" = "1" ] || [ "$enable" = "true" ]; then
         if [ -n "$sec" ]; then
             uci set "dhcp.$sec.ip=$ip"
             uci set "dhcp.$sec.leasetime=infinite"
@@ -263,9 +270,14 @@ set_static_ip() {
     return 0
 }
 
+# 这个动作只做提交与生效。以前这里又 backup_config 了一次，
+# 而前端 set-static 之后必跟一次 apply：备份刚写下就被改后的状态覆盖，
+# 「撤销上一次操作」实际回滚到的是改完的样子，等于空操作。
 apply_config() {
     log "应用设备管理配置..."
-    backup_config
+    uci commit dhcp
+    uci commit systools
+    service_reload dnsmasq
     log "设备管理配置应用完成"
 }
 

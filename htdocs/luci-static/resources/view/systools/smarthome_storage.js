@@ -26,12 +26,27 @@ return view.extend({
 
 		var target = kit.textInput({ placeholder: '/mnt/sda1/docker' });
 
-		/* df -hT 的输出列宽跟着内容走，硬塞进表格会错位，直接原样显示 */
+		/* 后端按 src|挂载点|类型|容量 输出，这里直接排成表；
+		 * 不能拿 df 的原始列去对齐，列宽随内容变，写死在表格里必然错位 */
+		var mountRows = mounts.map(function (line) {
+			var p = line.split('|');
+			return E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td' }, [ E('code', {}, [ p[1] || '' ]) ]),
+				E('td', { 'class': 'td' }, [ p[2] || '' ]),
+				E('td', { 'class': 'td', 'style': 'font-size:12px' }, [ p[0] || '' ]),
+				E('td', { 'class': 'td', 'style': 'font-size:12px' }, [ p[3] || '' ])
+			]);
+		});
+
 		var mountBlock = mounts.length
-			? E('pre', {
-				'style': 'margin:0;overflow:auto;font-size:12px;white-space:pre;background:rgba(0,0,0,.04);' +
-				         'padding:10px;border-radius:6px'
-			}, [ mounts.join('\n') ])
+			? E('table', { 'class': 'table', 'style': 'margin:0' }, [
+				E('tr', { 'class': 'tr table-titles' }, [
+					E('th', { 'class': 'th' }, [ '挂载点' ]),
+					E('th', { 'class': 'th' }, [ '类型' ]),
+					E('th', { 'class': 'th' }, [ '设备' ]),
+					E('th', { 'class': 'th' }, [ '容量/已用/可用/使用率' ])
+				])
+			].concat(mountRows))
 			: kit.empty('没有检测到外接存储，插上 U 盘后在「系统-挂载点」里挂载');
 
 		return E('div', { 'class': 'cbi-map' }, [

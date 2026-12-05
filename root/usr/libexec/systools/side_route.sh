@@ -27,6 +27,12 @@ backup_config() {
     uci export firewall > "$tmpdir/firewall.uci" 2>/dev/null
     uci export dhcp > "$tmpdir/dhcp.uci" 2>/dev/null
 
+    if [ ! -s "$tmpdir/network.uci" ]; then
+        rm -rf "$tmpdir"
+        echo "Backup failed: uci export network 输出为空" >&2
+        return 1
+    fi
+
     if backup_tar "$BACKUP_FILE" "$tmpdir"; then
         cp "$BACKUP_FILE" "$LATEST_BACKUP"
         rm -rf "$tmpdir"
@@ -106,7 +112,8 @@ detect_network() {
     lan_ip=$(uci -q get network.lan.ipaddr)
     gateway=$(ip route show default 2>/dev/null | awk '{print $3}' | head -1)
 
-    dns=$(uci -q get network.wan.dns | awk '{print $1}')
+    # dns 是 list：先压成一行再取第一个，避免多行输出让 $1 取到多条
+    dns=$(uci -q get network.wan.dns | tr '\n' ' ' | awk '{print $1}')
     [ -n "$dns" ] || dns="$gateway"
 
     echo "lan_ip=$lan_ip"
@@ -165,7 +172,8 @@ enable_side_route() {
     # 4. 关 WAN 口 masq，避免双重 NAT。找不到 wan zone 就跳过，绝不猜索引。
     local wan_zone_idx
     if wan_zone_idx=$(uci_find_zone "wan"); then
-        uci set "firewall.@zone[$wan_zone_idx].masq='0'"
+        # 值里不能再套一层引号：uci 会把引号当值的一部分存进去
+        uci set "firewall.@zone[$wan_zone_idx].masq=0"
     else
         log_warn "找不到 wan zone，跳过 masq 调整"
     fi
@@ -225,7 +233,15 @@ case "$1" in
     status)  get_status ;;
     detect)  detect_network ;;
     backup)  backup_config ;;
-    restore) restore_config "$2" ;;
+    restore)
+        if restore_config "$2"; then
+            service_reload network
+            service_reload dnsmasq
+            service_reload firewall
+        else
+            exit 1
+        fi
+        ;;
     enable)  enable_side_route ;;
     disable) disable_side_route ;;
     *)

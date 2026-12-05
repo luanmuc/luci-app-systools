@@ -175,10 +175,10 @@ return view.extend({
 				])
 			]),
 
+			advancedCard,
 			pppoeCard,
 			dhcpCard,
 			staticCard,
-			advancedCard,
 			backupCard,
 
 			kit.card({ title: '改完连不上了怎么办' }, [

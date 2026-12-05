@@ -131,10 +131,18 @@ function btn(opts) {
 	opts = opts || {};
 	var label = opts.label || '确定';
 	var el;
+	/* blocked 与「忙碌」是两回事：忙碌是临时的，blocked 由页面按状态决定，
+	 * 忙碌结束后要还原成 blocked 的样式，不能一律解除禁用 */
+	var blocked = !!opts.disabled;
+
+	function paint() {
+		el.disabled = !!el.__busy || blocked;
+		el.style.opacity = (el.__busy || blocked) ? '.5' : '';
+	}
 
 	function setBusy(on, text) {
-		el.disabled = !!on;
-		el.style.opacity = on ? '.6' : '';
+		el.__busy = !!on;
+		paint();
 		el.textContent = on ? (text || '处理中…') : label;
 	}
 
@@ -163,6 +171,9 @@ function btn(opts) {
 		}
 	}, [ label ]);
 
+	el.setBlocked = function (v) { blocked = !!v; paint(); };
+
+	paint();
 	return el;
 }
 

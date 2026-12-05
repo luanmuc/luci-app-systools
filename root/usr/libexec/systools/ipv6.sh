@@ -26,10 +26,21 @@ backup_config() {
     uci export dhcp > "$tmpdir/dhcp.uci" 2>/dev/null
     uci export firewall > "$tmpdir/firewall.uci" 2>/dev/null
 
+    # 空导出当成备份成功，恢复时 import 空文件会把配置清空
+    if [ ! -s "$tmpdir/network.uci" ]; then
+        rm -rf "$tmpdir"
+        echo "Backup failed: uci export network 输出为空" >&2
+        return 1
+    fi
+
     if backup_tar "$BACKUP_FILE" "$tmpdir"; then
         cp "$BACKUP_FILE" "$LATEST_BACKUP"
         rm -rf "$tmpdir"
         echo "Backup saved: $BACKUP_FILE"
+        # 每 apply 一次存一份，不清理的话 overlay 迟早被备份写满
+        ls -1t "$BACKUP_DIR"/ipv6_*.tar.gz 2>/dev/null | tail -n +6 | while read -r old; do
+            rm -f "$old"
+        done
         return 0
     fi
 
@@ -256,6 +267,19 @@ apply_6in4() {
         return 1
     fi
 
+    # 密码可以写成 @/path/to/file，读完即删，避免明文出现在 ps 命令行里
+    case "$password" in
+        @/*)
+            if [ -r "${password#@}" ]; then
+                password=$(cat "${password#@}")
+                rm -f "${password#@}"
+            else
+                log_error "读取密码文件失败: ${password#@}"
+                return 1
+            fi
+            ;;
+    esac
+
     if ! acquire_lock "network_config"; then
         log_error "Another network configuration operation is in progress"
         return 1
@@ -341,6 +365,10 @@ apply_disabled() {
     fi
 
     uci -q delete network.wan6
+    # relay 模式在 dhcp 里建过一个 master 的 wan 段，不删的话 dnsmasq 还会继续中继
+    if [ "$(uci -q get dhcp.wan.master)" = "1" ]; then
+        uci -q delete dhcp.wan
+    fi
     uci set network.lan.ipv6='0'
     uci -q delete network.lan.ip6assign
     uci -q delete network.lan.ip6hint

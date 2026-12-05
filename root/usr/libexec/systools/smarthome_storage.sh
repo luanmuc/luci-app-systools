@@ -139,6 +139,7 @@ migrate_data_root() {
         new_data_root=$(get_data_root)
         if [ "$new_data_root" = "$new_path" ]; then
             echo "迁移完成，数据目录已切换到 $new_path"
+            echo "原数据仍保留在 $old_path（未删除），确认容器正常后可手动清理释放空间"
         else
             echo "警告: 重启成功但当前数据目录显示为 $new_data_root"
         fi
@@ -229,9 +230,12 @@ is_system_disk() {
     return 1
 }
 
-# 只允许外接/可移动介质：USB 总线、removable=1，或非系统盘的 SD 卡
+# 只允许外接/可移动介质：USB 总线、removable=1，或 SD 卡。
+# 不能用「mmcblk* 一律放行」：内置 eMMC 也是 mmcblk（通常是 mmcblk0），
+# 有些机器上它不承载挂载点（厂商数据分区），一刀切会让人把 eMMC 格掉。
+# SD 卡和 eMMC 在 sysfs 里能区分：/sys/class/block/<disk>/device/type 是 SD / MMC。
 is_external_disk() {
-    local disk="$1" real rem
+    local disk="$1" real rem dtype
 
     real=$(readlink -f "/sys/class/block/$disk" 2>/dev/null)
     case "$real" in
@@ -241,9 +245,8 @@ is_external_disk() {
     rem=$(cat "/sys/class/block/$disk/removable" 2>/dev/null)
     [ "$rem" = "1" ] && return 0
 
-    case "$disk" in
-        mmcblk*) return 0 ;;
-    esac
+    dtype=$(cat "/sys/class/block/$disk/device/type" 2>/dev/null)
+    [ "$dtype" = "SD" ] && return 0
 
     return 1
 }
@@ -347,8 +350,14 @@ get_storage_analysis() {
     docker ps -a --format "{{.Size}} {{.Names}}" 2>/dev/null | sort -hr | head -10
 }
 
+# busybox 的 df 不一定支持 -T（不同版本编进去的选项不一样），
+# 文件系统类型直接从 /proc/mounts 取，容量再用 POSIX 的 df -h 补。
 list_mounts() {
-    df -hT 2>/dev/null | grep -E 'ext4|ext3|vfat|exfat|ntfs' | grep -v '/rom' | grep -v '/overlay'
+    awk '$3 ~ /^(ext4|ext3|ext2|vfat|exfat|ntfs|ntfs3|f2fs|xfs)$/ && $2 != "/rom" && $2 != "/overlay" { print $2 "|" $3 "|" $1 }'         /proc/mounts 2>/dev/null | while IFS='|' read -r mp fstype src; do
+        size=$(df -h "$mp" 2>/dev/null | awk 'NR == 2 { print $2 " " $3 " " $4 " " $5 }')
+        [ -n "$size" ] || size="? ? ? ?"
+        echo "$src|$mp|$fstype|$size"
+    done
 }
 
 case "$1" in

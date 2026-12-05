@@ -42,7 +42,6 @@ return view.extend({
 						label: '保存', tone: 'apply', busyText: '保存中…',
 						run: function () {
 							return kit.exec(SH, [ 'set-nickname', dev.mac, input.value.trim() ])
-								.then(function () { return kit.exec(SH, [ 'apply' ]); })
 								.then(function () {
 									ui.hideModal();
 									kit.notify('ok', '备注已保存');
@@ -59,7 +58,6 @@ return view.extend({
 			if (enable === '1' && !/^(\d{1,3}\.){3}\d{1,3}$/.test(dev.ip))
 				throw new Error('这台设备没有可用 IP（离线或未分配），无法绑定');
 			return kit.exec(SH, [ 'set-static', dev.mac, dev.ip, enable ])
-				.then(function () { return kit.exec(SH, [ 'apply' ]); })
 				.then(function () {
 					kit.notify('ok', dev.static ? '已取消绑定' : ('已绑定 ' + dev.ip));
 					kit.reload();

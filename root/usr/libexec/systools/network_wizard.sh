@@ -26,6 +26,14 @@ backup_network() {
     uci export firewall > "$tmpdir/firewall.uci" 2>/dev/null
     uci export dhcp > "$tmpdir/dhcp.uci" 2>/dev/null
 
+    # 空导出也「备份成功」的话，回滚时 import 一个空文件会把整份配置清掉，
+    # 这比没有备份更危险，必须当失败处理。
+    if [ ! -s "$tmpdir/network.uci" ]; then
+        rm -rf "$tmpdir"
+        echo "Backup failed: uci export network 输出为空" >&2
+        return 1
+    fi
+
     if backup_tar "$BACKUP_FILE" "$tmpdir"; then
         cp "$BACKUP_FILE" "$LATEST_BACKUP"
         rm -rf "$tmpdir"
@@ -77,7 +85,8 @@ get_status() {
     wan_proto=$(uci -q get network.wan.proto)
     wan_mac=$(uci -q get network.wan.macaddr)
     wan_mtu=$(uci -q get network.wan.mtu)
-    wan_dns=$(uci -q get network.wan.dns)
+    # dns 是 list，直接 echo 会输出多行，前端 parseKV 只认单行 key=value
+    wan_dns=$(uci -q get network.wan.dns | tr '\n' ' ' | sed 's/ *$//')
 
     local connected="no"
     if [ -n "$(ip route show default 2>/dev/null)" ]; then
@@ -93,6 +102,27 @@ get_status() {
     echo "wan_mac=$wan_mac"
     echo "wan_mtu=$wan_mtu"
     echo "wan_dns=$wan_dns"
+}
+
+# 切换上网方式时清掉上一个模式专属的字段。
+# 不清的话 static 的 ipaddr/gateway 会留在 dhcp 配置里，netifd 虽然大多忽略，
+# 但界面上 status 会把旧值读出来，用户看到的是「改了没生效」。
+clear_proto_fields() {
+    local keep="$1"
+
+    [ "$keep" = "static" ] || {
+        uci -q delete network.wan.ipaddr
+        uci -q delete network.wan.netmask
+        uci -q delete network.wan.gateway
+        uci -q delete network.wan.broadcast
+    }
+    [ "$keep" = "pppoe" ] || {
+        uci -q delete network.wan.username
+        uci -q delete network.wan.password
+        uci -q delete network.wan.service
+        uci -q delete network.wan.ac
+        uci -q delete network.wan.keepalive
+    }
 }
 
 # ---------------------------------------------------------------- 高级参数
@@ -222,6 +252,7 @@ apply_pppoe() {
         return 1
     fi
 
+    clear_proto_fields pppoe
     uci set network.wan.proto='pppoe'
     uci set network.wan.username="$username"
     uci set network.wan.password="$password"
@@ -252,6 +283,7 @@ apply_dhcp() {
         return 1
     fi
 
+    clear_proto_fields dhcp
     uci set network.wan.proto='dhcp'
     apply_advanced_settings
 
@@ -339,6 +371,7 @@ apply_static() {
         return 1
     fi
 
+    clear_proto_fields static
     uci set network.wan.proto='static'
     uci set network.wan.ipaddr="$ipaddr"
     uci set network.wan.netmask="$netmask"

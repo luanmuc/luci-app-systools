@@ -46,7 +46,14 @@ ha_container_id() {
 }
 
 get_ha_status() {
+    # 三种情况必须分开报：没装 docker / 装了但没跑 / 跑着但没有容器。
+    # 原来只看二进制，daemon 没起来时页面提示「没有容器」，用户会去反复点部署。
     if ! check_docker; then
+        echo "status=docker_missing"
+        echo "running=no"
+        return 0
+    fi
+    if ! docker info >/dev/null 2>&1; then
         echo "status=docker_stopped"
         echo "running=no"
         return 0
@@ -207,7 +214,6 @@ list_backups() {
     fi
 
     ls -lh "$BACKUP_DIR"/*.tar.gz 2>/dev/null | sort -r | while read -r line; do
-        local size date time filename
         size=$(echo "$line" | awk '{print $5}')
         date=$(echo "$line" | awk '{print $6}')
         time=$(echo "$line" | awk '{print $7}')
