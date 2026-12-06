@@ -65,26 +65,55 @@ jobs:
       - name: 公共函数单元测试
         run: sh tests/test_common.sh
 
+  prepare:
+    name: 生成构建矩阵
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Select Versions
+        id: matrix
+        env:
+          VERSION: ${{ github.event.inputs.version || 'all' }}
+        run: |
+          case "$VERSION" in
+            all)
+              echo 'matrix={"include":[{"openwrt_version":"24.10.8","package_format":"ipk","sdk_target":"x86/64"},{"openwrt_version":"25.12.4","package_format":"apk","sdk_target":"x86/64"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            24.10.8)
+              echo 'matrix={"include":[{"openwrt_version":"24.10.8","package_format":"ipk","sdk_target":"x86/64"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            25.12.4)
+              echo 'matrix={"include":[{"openwrt_version":"25.12.4","package_format":"apk","sdk_target":"x86/64"}]}' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::不支持的版本: $VERSION"
+              exit 1
+              ;;
+          esac
+
   build:
-    needs: lint
+    needs: [lint, prepare]
     name: Build ${{ matrix.openwrt_version }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - openwrt_version: '24.10.8'
-            package_format: 'ipk'
-            sdk_target: 'x86/64'
-          - openwrt_version: '25.12.4'
-            package_format: 'apk'
-            sdk_target: 'x86/64'
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: 安装 SDK 编译依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential rsync zstd libncurses-dev libssl-dev \
+            python3 python3-setuptools git wget file unzip gawk gettext \
+            libelf-dev bc bzip2 flex bison patch perl time cpio
 
       - name: 缓存 SDK 和 dl 目录
         id: cache
@@ -233,10 +262,19 @@ jobs:
             echo "feeds 已随 SDK 缓存恢复，跳过 update"
           else
             echo "更新 feeds..."
-            timeout 900 ./scripts/feeds update -a 2>&1 | tail -5
+            if ! timeout 900 ./scripts/feeds update -a > /tmp/feeds-update.log 2>&1; then
+              tail -20 /tmp/feeds-update.log
+              echo "feeds update 失败"
+              exit 1
+            fi
+            tail -5 /tmp/feeds-update.log
             [ -f feeds/luci/luci.mk ] || { echo "feeds 更新失败"; exit 1; }
           fi
-          timeout 300 ./scripts/feeds install -a 2>&1 | tail -5 || true
+          timeout 300 ./scripts/feeds install -a > /tmp/feeds-install.log 2>&1 || {
+            tail -20 /tmp/feeds-install.log
+            echo "feeds install 失败"
+            exit 1
+          }
 
           # 25.12.4 这套 base feed 里，一堆核心包（libnl-tiny、libubox…）
           # 都是 git 源码包：官方源上没有对应 tarball，download.pl 只能回落到
@@ -252,9 +290,15 @@ jobs:
             echo "# CONFIG_USE_APK is not set" >> .config
           fi
 
-          # 生成默认配置（避免menuconfig交互）
+          # 生成默认配置（避免menuconfig交互）。不能接管道：bash -e 只取
+          # 管道最后一个命令的退出码，defconfig 失败会被 tail 吞掉。
           echo "生成默认配置..."
-          timeout 300 make defconfig 2>&1 | tail -10
+          if ! timeout 300 make defconfig > /tmp/defconfig.log 2>&1; then
+            tail -30 /tmp/defconfig.log
+            echo "make defconfig 失败"
+            exit 1
+          fi
+          tail -10 /tmp/defconfig.log
 
           # 编译包。下载源码包偶尔会超时（dl/ 拉不动），失败重试两次，
           # 三次都不行才判失败，避免一次网络抖动就整轮红。
@@ -474,12 +518,12 @@ jobs:
               
               rm -f /tmp/apk-list.txt
             else
-              echo "⚠ apk 命令不可用，跳过详细校验"
-              # 基础文件存在性检查
-              if [ -s "$PKG_FILE" ]; then
-                echo "✓ apk 文件非空"
+              echo "⚠ apk 命令不可用，改用 apk v3 魔数与文件大小校验"
+              MAGIC=$(head -c 4 "$PKG_FILE" 2>/dev/null || true)
+              if [ "$MAGIC" = "ADBd" ] && [ -s "$PKG_FILE" ]; then
+                echo "✓ apk v3 魔数正确，文件非空"
               else
-                echo "✗ apk 文件为空"
+                echo "✗ apk 文件格式或大小异常（magic='$MAGIC'）"
                 ERROR_COUNT=$((ERROR_COUNT + 1))
               fi
             fi
@@ -537,11 +581,13 @@ jobs:
           git add dist
           if git diff --cached --quiet; then echo "dist 无变化，跳过提交"; exit 0; fi
           git commit -m "release: ${VER} (${FMT})"
+          pushed=0
           for i in 1 2 3 4 5; do
             git pull --rebase --autostash origin main >/dev/null 2>&1 || true
-            if git push origin HEAD:main; then echo "dist 已推送"; break; fi
+            if git push origin HEAD:main; then echo "dist 已推送"; pushed=1; break; fi
             echo "第 $i 次推送失败，6 秒后重试"; sleep 6
           done
+          [ "$pushed" = "1" ] || { echo "::error::dist 推送连续 5 次失败"; exit 1; }
           curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/dist/manifest-${FMT}.json" >/dev/null || true
 
   release:
@@ -549,6 +595,7 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
