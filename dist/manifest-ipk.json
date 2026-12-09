@@ -1,8 +1,8 @@
 {
   "name": "luci-app-systools",
-  "version": "2.2.0-r2",
-  "file": "luci-app-systools-2.2.0-r2.ipk",
-  "sha256": "9da643b369551e256a12e3e55ed2fe603ba3adf4237baef0b9889612c930aa22",
-  "size": 54976,
-  "built": "2026-12-05T11:46:30Z"
+  "version": "2.2.0-r3",
+  "file": "luci-app-systools-2.2.0-r3.ipk",
+  "sha256": "4f7a00cce9fe1af8594c8335b4a215a2fb1c7b3054b2d350a22f4a26a39890a9",
+  "size": 55613,
+  "built": "2026-12-09T20:53:46Z"
 }
