@@ -251,6 +251,14 @@ cmd_install() {
 		-*|*/*|*..*|*[!A-Za-z0-9._-]*) err "文件名不合法：$_file"; exit 1 ;;
 	esac
 
+	# 连点两下「立即更新」会同时下同一份包、同时 apk add，
+	# 后一个装的是前一个刚删/覆盖到一半的文件。用和网络配置同一套锁。
+	if ! acquire_lock "selfupdate"; then
+		err "另一个更新进程正在进行中，请稍后再试"
+		exit 1
+	fi
+	trap 'release_lock "selfupdate"' EXIT
+
 	_fmt=$(pkg_format)
 	_dir=${DIST_DIR}
 	mkdir -p "$_dir" || { err "无法创建临时目录 $_dir"; exit 1; }
