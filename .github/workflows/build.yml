@@ -555,7 +555,7 @@ jobs:
           SIZE=$(stat -c%s "$F")
           VER=$(grep '^PKG_VERSION:=' Makefile | head -1 | cut -d= -f2 | tr -d ' ')
           REL=$(grep '^PKG_RELEASE:=' Makefile | head -1 | cut -d= -f2 | tr -d ' ')
-          VER="${VER}-r${REL:-1}"
+          VER="${VER}-${REL:-1}"
           # 文件名带版本号，jsDelivr 上每个版本都是新路径，不会被旧缓存命中
           NAME="${{ env.PKG_NAME }}-${VER}.${FMT}"
           if [ -f "dist/manifest-${FMT}.json" ] &&
