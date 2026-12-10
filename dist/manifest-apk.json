@@ -1,8 +1,8 @@
 {
   "name": "luci-app-systools",
-  "version": "2.2.0-r3",
-  "file": "luci-app-systools-2.2.0-r3.apk",
-  "sha256": "7fefbd211e220222aa65219cd8cef496733e5e3abf53fd8e46075985474bc4aa",
-  "size": 56015,
-  "built": "2026-12-09T20:54:48Z"
+  "version": "2.2.0-r5",
+  "file": "luci-app-systools-2.2.0-r5.apk",
+  "sha256": "297387ae54c2249913435677e2975ec172826ce3473b8ab82fde39486d2cff94",
+  "size": 56221,
+  "built": "2026-12-10T01:18:14Z"
 }
