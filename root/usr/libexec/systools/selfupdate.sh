@@ -26,6 +26,36 @@ RAW_PROXIES="https://gh-proxy.com https://ghproxy.net"
 log() { echo "$*"; }
 err() { echo "$*" >&2; }
 
+# ---------------------------------------------------------------- 并发锁
+#
+# 这个脚本故意不 source systools-common.sh：它要能在「库正被替换」的时候
+# 也能跑起来，所以锁自己实现一份，行为和 common.sh 里的一致。
+LOCK_DIR=/var/run/systools_selfupdate.lock
+
+lock_acquire() {
+	if mkdir "$LOCK_DIR" 2>/dev/null; then
+		echo $$ > "$LOCK_DIR/pid"
+		return 0
+	fi
+	_old=$(cat "$LOCK_DIR/pid" 2>/dev/null)
+	# 持锁进程还活着（且确实是本插件进程）就认输；PID 被复用、进程已死
+	# 或者锁目录是上次断电留下的，都按陈旧锁处理。
+	if [ -n "${_old:-}" ] && [ -d "/proc/$_old" ] && \
+	   grep -qa "systools" "/proc/$_old/cmdline" 2>/dev/null; then
+		return 1
+	fi
+	rm -rf "$LOCK_DIR"
+	if mkdir "$LOCK_DIR" 2>/dev/null; then
+		echo $$ > "$LOCK_DIR/pid"
+		return 0
+	fi
+	return 1
+}
+
+lock_release() {
+	rm -rf "$LOCK_DIR"
+}
+
 # ---------------------------------------------------------------- 本地状态
 
 pkg_format() {
@@ -253,11 +283,11 @@ cmd_install() {
 
 	# 连点两下「立即更新」会同时下同一份包、同时 apk add，
 	# 后一个装的是前一个刚删/覆盖到一半的文件。用和网络配置同一套锁。
-	if ! acquire_lock "selfupdate"; then
+	if ! lock_acquire; then
 		err "另一个更新进程正在进行中，请稍后再试"
 		exit 1
 	fi
-	trap 'release_lock "selfupdate"' EXIT
+	trap 'lock_release' EXIT
 
 	_fmt=$(pkg_format)
 	_dir=${DIST_DIR}
